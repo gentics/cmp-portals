@@ -282,6 +282,8 @@ public abstract class AuthenticationBaseHandler extends AbstractBaseHandler impl
 		String path = authOptions.getLoginEndpoint();
 
 		if (StringUtils.isNotBlank(path)) {
+			String loginRoute = path + "/:redirectPath";
+
 			// When the request is for /login the path param capturing group will be null, otherwise it contains
 			// the path to redirect to.
 			InternalEndpointBuilder.wrap(router)
@@ -291,7 +293,14 @@ public abstract class AuthenticationBaseHandler extends AbstractBaseHandler impl
 				.withRAMLPath(path + "/:redirectPath")
 				.withOrder(RouteOrder.AUTHENTICATION_ROUTES.getOrder())
 				.withUriParameter("redirectPath", "Path to redirect to after authentication is finished", "/en/welcome")
-				.withHandler(RequestTracing.route(path + "/:redirectPath"))
+				// A request rerouted here by the authentication callback keeps the name of the callback route.
+				.withHandler(rc -> {
+					if (!Boolean.TRUE.equals(rc.get(RC_AUTH_ACTIVE))) {
+						RequestTracing.setRoute(loginRoute);
+					}
+
+					rc.next();
+				})
 				.withHandler(this::handleLogin)
 				.withFailureHandler(HandlerUtils.unrecoverableFailureHandler(getClass()))
 				.withExampleResponse(HttpResponseStatus.SEE_OTHER, "Re-routed to the redirect path")

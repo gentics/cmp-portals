@@ -5,15 +5,20 @@ import java.util.List;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.sdk.trace.data.LinkData;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
+import io.opentelemetry.sdk.trace.samplers.SamplingDecision;
 import io.opentelemetry.sdk.trace.samplers.SamplingResult;
 
 /**
  * Sampler, which samples only the server spans of incoming requests to the portal.
  * Requests to the monitoring endpoints, to static files and from the Blackbox exporter are not sampled,
  * neither are all other spans without a parent (e.g. requests to Mesh done by background tasks).
+ * The excluded requests are marked in the trace state ({@link #EXCLUDED_TRACE_STATE_KEY}={@link #EXCLUDED_TRACE_STATE_VALUE}),
+ * which is sent to Mesh with the trace context, so that Mesh does not trace the requests done for them either.
+ * Background tasks are not marked, Mesh traces their requests.
  * Used as root sampler of a parent based sampler (see {@link PortalRequestSamplerProvider}), so that
  * the work done for a sampled request is sampled as well.
  */
@@ -44,6 +49,36 @@ public class PortalRequestSampler implements Sampler {
 	public final static String BLACKBOX_USER_AGENT_PREFIX = "Blackbox Exporter/";
 
 	/**
+	 * Key of the trace state entry, which marks excluded requests
+	 */
+	public final static String EXCLUDED_TRACE_STATE_KEY = "gentics";
+
+	/**
+	 * Value of the trace state entry, which marks excluded requests
+	 */
+	public final static String EXCLUDED_TRACE_STATE_VALUE = "excluded";
+
+	/**
+	 * Result for excluded requests: dropped and marked in the trace state
+	 */
+	protected final static SamplingResult DROP_EXCLUDED = new SamplingResult() {
+		@Override
+		public SamplingDecision getDecision() {
+			return SamplingDecision.DROP;
+		}
+
+		@Override
+		public Attributes getAttributes() {
+			return Attributes.empty();
+		}
+
+		@Override
+		public TraceState getUpdatedTraceState(TraceState parentTraceState) {
+			return parentTraceState.toBuilder().put(EXCLUDED_TRACE_STATE_KEY, EXCLUDED_TRACE_STATE_VALUE).build();
+		}
+	};
+
+	/**
 	 * Path prefixes of requests, which are not sampled
 	 */
 	private final List<String> excludedPrefixes;
@@ -66,10 +101,12 @@ public class PortalRequestSampler implements Sampler {
 	@Override
 	public SamplingResult shouldSample(Context parentContext, String traceId, String name, SpanKind spanKind,
 			Attributes attributes, List<LinkData> parentLinks) {
-		if (spanKind == SpanKind.SERVER && isSampledPath(attributes.get(URL_PATH)) && !isBlackbox(attributes.get(USER_AGENT))) {
+		if (spanKind != SpanKind.SERVER) {
+			return SamplingResult.drop();
+		} else if (isSampledPath(attributes.get(URL_PATH)) && !isBlackbox(attributes.get(USER_AGENT))) {
 			return SamplingResult.recordAndSample();
 		} else {
-			return SamplingResult.drop();
+			return DROP_EXCLUDED;
 		}
 	}
 

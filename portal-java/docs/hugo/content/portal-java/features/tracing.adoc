@@ -99,6 +99,10 @@ These requests are not traced:
 | Availability checks of the Prometheus Blackbox exporter
 |===
 
+NOTE: The Blackbox exporter sends `Blackbox-Exporter/<version>` by default (with a hyphen, version 0.29.1), which is traced. Set the
+User-Agent in the module of the exporter, e.g. `headers: {User-Agent: "Blackbox Exporter/probe"}` in `http`. The monitoring stack of
+the CMP Helm chart does this.
+
 If the FormGen app is served from another path (`forms.formgenStaticServePath`), the excluded path prefixes can be replaced with the
 environment variable `OTEL_GENTICS_PORTAL_EXCLUDED_PATH_PREFIXES` (comma separated list, replaces the default `/static/,/formgen/`):
 
@@ -109,6 +113,13 @@ OTEL_GENTICS_PORTAL_EXCLUDED_PATH_PREFIXES=/static/,/static/cpa/
 
 A request, which already carries a trace context (`traceparent` header), follows the sampling decision of the caller: when the caller
 did not sample its trace, the request is not traced either.
+
+The requests in the table above are marked with the entry `gentics=excluded` in the trace state, which the requests to Mesh carry
+in the header `tracestate`. Gentics Mesh with its OpenTelemetry extension does not trace requests with this marker, so e.g. the checks
+of the Blackbox exporter cause no traces in Mesh either. Without the marker, Mesh would trace them as traces of their own, because
+Mesh makes its own sampling decision for callers, which do not trace their requests. The requests to Mesh done by background work
+are not marked, Mesh traces them as traces of their own. A request with a `traceparent` of a caller, which did not sample its trace,
+is not marked either; the trace state of the caller is passed on unchanged.
 
 The selection can be switched off with any other sampler of the agent, e.g. `OTEL_TRACES_SAMPLER=parentbased_always_on` (traces
 everything, including the background work).
@@ -168,4 +179,13 @@ portal (`logback.default.xml`) prints it after the thread name, while a traced r
 10:15:42.123 [mesh-portal] WARN  [vert.x-eventloop-thread-0] trace_id=4bf92f3577b34da6a3ce929d0e0e4736 - Forbidden request to /api/clearCache
 ----
 
-A custom `logback.xml` can print it with `%X{trace_id}`.
+The agent also puts a trace ID into the MDC while a request is handled, which is not traced (e.g. a static file). No trace with
+that ID is exported. Only the trace flags in `trace_flags` tell them apart: the sampled bit (`01`) is only set for traced requests.
+A custom `logback.xml` can print the trace ID of traced requests like the default configuration:
+
+----
+%replace( trace_id=%X{trace_id}:%X{trace_flags}){' trace_id=(:|[0-9a-f]*:[0-9a-f][02468ace])$|:([0-9a-f][13579bdf])?$', ''}
+----
+
+NOTE: The log events exported with OTLP carry the trace context of every request, also of requests, which are not traced. In
+Grafana, following the trace ID of such a log event leads to "trace not found".

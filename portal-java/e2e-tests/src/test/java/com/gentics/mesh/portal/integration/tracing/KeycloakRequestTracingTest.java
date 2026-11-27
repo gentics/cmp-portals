@@ -3,10 +3,13 @@ package com.gentics.mesh.portal.integration.tracing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertTrue;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -21,6 +24,7 @@ import com.gentics.mesh.portal.tests.AbstractEndToEndTest;
 import com.gentics.mesh.portal.tracing.RequestTracing;
 import com.gentics.testcontainers.KeycloakContainer;
 
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.sdk.trace.data.SpanData;
 
@@ -35,6 +39,12 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 @PortalTestSetting(meshImage = "docker.gentics.com/gentics/mesh-hsqldb", testData = TestData.REF, keycloakConfig = "/keycloak/realm-with-portal-client.json", startKeycloak = false, keycloakInitRetryPeriodSeconds = 3)
 public class KeycloakRequestTracingTest extends AbstractEndToEndTest {
 	private final static Pattern CODE = Pattern.compile("[?&]code=([^&]+)");
+
+	private final static Pattern STATE = Pattern.compile("([?&]state=)[^&]*");
+
+	private final static String CALLBACK_PATH = "/auth/callback";
+
+	private final static AttributeKey<String> URL_PATH = AttributeKey.stringKey("url.path");
 
 	@Before
 	public void setup() throws InterruptedException {
@@ -114,6 +124,60 @@ public class KeycloakRequestTracingTest extends AbstractEndToEndTest {
 		assertThat(response.status()).as("Authenticated request status").isEqualTo(200);
 		root = ExportedSpans.assertServerRooted(ExportedSpans.trace(response.header(RequestTracing.TRACE_ID_HEADER)));
 		assertThat(root.getAttributes().get(RequestTracing.USER_ID)).as("User ID on the authenticated request").isEqualTo(userId);
+	}
+
+	/**
+	 * Test that the span of the callback request is named after the callback route, when the login starts at the login
+	 * endpoint (the OAuth2 handler reroutes the callback request to the path in the state, here the login endpoint)
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCallbackRouteName() throws InterruptedException {
+		assertCallbackRouteName(RawHttp.get(portal.portalPort(), "/auth/login"), UnaryOperator.identity());
+	}
+
+	/**
+	 * Test that the span of the callback request is named after the callback route, when the login starts at the login
+	 * endpoint from a content page (the referer, which is the page to return to after the login)
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCallbackRouteNameLoginFromContentPage() throws InterruptedException {
+		assertCallbackRouteName(RawHttp.get(portal.portalPort(), "/auth/login", "Referer", "http://localhost:" + portal.portalPort() + RequestTracingTest.CONTENT_PAGE),
+				UnaryOperator.identity());
+	}
+
+	/**
+	 * Test that the span of the callback request is named after the callback route, when the login is started by a content
+	 * page, which needs authentication. The authentication handler then sends the path of the page as state to Keycloak,
+	 * which is emulated by replacing the state of a login at the login endpoint.
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCallbackRouteNameLoginStartedByContentPage() throws InterruptedException {
+		assertCallbackRouteName(RawHttp.get(portal.portalPort(), "/auth/login"),
+				url -> STATE.matcher(url).replaceFirst("$1" + URLEncoder.encode(RequestTracingTest.CONTENT_PAGE, StandardCharsets.UTF_8)));
+	}
+
+	/**
+	 * Login at Keycloak (with the login URL from the given response) and assert that the span of the callback request is
+	 * named after the callback route
+	 * @param loginResponse response to the request, which started the login
+	 * @param loginUrlMapper mapper for the login URL
+	 * @throws InterruptedException
+	 */
+	private void assertCallbackRouteName(RawHttp.Response loginResponse, UnaryOperator<String> loginUrlMapper) throws InterruptedException {
+		assertThat(loginResponse.status()).as("Login request status").isEqualTo(302);
+		String callbackUrl = performKeycloakLogin(loginUrlMapper.apply(loginResponse.header("Location")));
+
+		ExportedSpans.reset();
+		RawHttp.Response response = RawHttp.get(portal.portalPort(), callbackUrl);
+		assertThat(response.status()).as("Callback request status").isEqualTo(303);
+		SpanData root = ExportedSpans.assertServerRooted(ExportedSpans.trace(response.header(RequestTracing.TRACE_ID_HEADER)));
+
+		assertThat(root.getAttributes().get(URL_PATH)).as("Path of the callback request").isEqualTo(CALLBACK_PATH);
+		assertThat(root.getName()).as("Name of the callback request span").isEqualTo("GET " + CALLBACK_PATH);
+		assertThat(root.getAttributes().get(RequestTracingTest.HTTP_ROUTE)).as("Route of the callback request span").isEqualTo(CALLBACK_PATH);
 	}
 
 	/**

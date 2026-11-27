@@ -7,7 +7,8 @@ import io.opentelemetry.sdk.trace.samplers.Sampler;
 /**
  * Provider for the sampler "gentics_portal_java" (selected with OTEL_TRACES_SAMPLER=gentics_portal_java).
  * Spans without parent and spans with a sampled remote parent are sampled by the {@link PortalRequestSampler},
- * all other spans follow the sampling decision of their parent.
+ * all other spans follow the sampling decision of their parent. Requests excluded by the {@link PortalRequestSampler} are marked in
+ * the trace state, a request with a remote parent, which is not sampled, is dropped without marker.
  * The excluded path prefixes can be replaced with the property {@link #EXCLUDED_PREFIXES_PROPERTY}
  * (environment variable OTEL_GENTICS_PORTAL_EXCLUDED_PATH_PREFIXES), e.g. when the FormGen app is served from another path.
  */

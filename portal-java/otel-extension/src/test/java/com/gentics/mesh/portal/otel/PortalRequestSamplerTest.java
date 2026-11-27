@@ -18,6 +18,7 @@ import io.opentelemetry.context.Context;
 import io.opentelemetry.sdk.autoconfigure.spi.internal.DefaultConfigProperties;
 import io.opentelemetry.sdk.trace.samplers.Sampler;
 import io.opentelemetry.sdk.trace.samplers.SamplingDecision;
+import io.opentelemetry.sdk.trace.samplers.SamplingResult;
 
 /**
  * Test cases for the sampler created by the {@link PortalRequestSamplerProvider}
@@ -26,6 +27,13 @@ public class PortalRequestSamplerTest {
 	private final static String TRACE_ID = "71ed2eac5bb03cd01bcc828ca0673c1b";
 
 	private final static String SPAN_ID = "a1b2c3d4e5f60718";
+
+	/**
+	 * Key and value of the entry in the trace state, which marks excluded requests (the format Mesh relies on)
+	 */
+	private final static String EXCLUDED_KEY = "gentics";
+
+	private final static String EXCLUDED_VALUE = "excluded";
 
 	private final static String BROWSER = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
 
@@ -162,6 +170,70 @@ public class PortalRequestSamplerTest {
 	}
 
 	/**
+	 * Test that excluded requests are marked in the trace state, so that Mesh does not trace the requests sent for them
+	 */
+	@Test
+	public void testExcludedRequestsMarked() {
+		for (String[] request : new String[][] { { "/", "Blackbox Exporter/cmp" }, { "/static/css/style.css", BROWSER },
+				{ "/formgen/index.js", BROWSER }, { "/health/live", "kube-probe/1.33" }, { "/health/ready", "kube-probe/1.33" },
+				{ "/metrics", "Prometheus/3.16.0" } }) {
+			SamplingResult result = shouldSample(sampler, Context.root(), SpanKind.SERVER, request[0], request[1]);
+			assertThat(result.getDecision()).as("Decision for " + request[0]).isEqualTo(SamplingDecision.DROP);
+			assertThat(result.getUpdatedTraceState(TraceState.getDefault()).get(EXCLUDED_KEY)).as("Marker for " + request[0])
+					.isEqualTo(EXCLUDED_VALUE);
+		}
+	}
+
+	/**
+	 * Test that traced requests are not marked
+	 */
+	@Test
+	public void testTracedRequestNotMarked() {
+		SamplingResult result = shouldSample(sampler, Context.root(), SpanKind.SERVER, "/en/welcome.html", BROWSER);
+		assertThat(result.getDecision()).as("Decision").isEqualTo(SamplingDecision.RECORD_AND_SAMPLE);
+		assertThat(result.getUpdatedTraceState(TraceState.getDefault()).isEmpty()).as("Trace state is empty").isTrue();
+	}
+
+	/**
+	 * Test that background work (spans without parent, which are no server spans) is not marked, so that Mesh traces the
+	 * requests sent for it
+	 */
+	@Test
+	public void testBackgroundWorkNotMarked() {
+		for (SpanKind kind : new SpanKind[] { SpanKind.CLIENT, SpanKind.INTERNAL }) {
+			SamplingResult result = shouldSample(sampler, Context.root(), kind, null, null);
+			assertThat(result.getDecision()).as("Decision for " + kind).isEqualTo(SamplingDecision.DROP);
+			assertThat(result.getUpdatedTraceState(TraceState.getDefault()).isEmpty()).as("Trace state is empty for " + kind).isTrue();
+		}
+	}
+
+	/**
+	 * Test that an excluded request with a sampled remote parent is marked, and that the other entries of the trace state are kept
+	 */
+	@Test
+	public void testExcludedRequestWithSampledRemoteParentMarked() {
+		TraceState callerState = TraceState.builder().put("caller", "1").build();
+		SamplingResult result = shouldSample(sampler, parent(true, TraceFlags.getSampled(), callerState), SpanKind.SERVER,
+				"/static/css/style.css", BROWSER);
+		assertThat(result.getDecision()).as("Decision").isEqualTo(SamplingDecision.DROP);
+		TraceState updated = result.getUpdatedTraceState(callerState);
+		assertThat(updated.get(EXCLUDED_KEY)).as("Marker").isEqualTo(EXCLUDED_VALUE);
+		assertThat(updated.get("caller")).as("Entry of the caller").isEqualTo("1");
+	}
+
+	/**
+	 * Test that a request with a remote parent, which is not sampled, is not marked (the trace state of the caller is passed on)
+	 */
+	@Test
+	public void testRequestWithNotSampledRemoteParentNotMarked() {
+		TraceState callerState = TraceState.builder().put("caller", "1").build();
+		SamplingResult result = shouldSample(sampler, parent(true, TraceFlags.getDefault(), callerState), SpanKind.SERVER,
+				"/", "Blackbox Exporter/cmp");
+		assertThat(result.getDecision()).as("Decision").isEqualTo(SamplingDecision.DROP);
+		assertThat(result.getUpdatedTraceState(callerState)).as("Trace state").isEqualTo(callerState);
+	}
+
+	/**
 	 * Let the sampler decide
 	 * @param parentContext parent context
 	 * @param kind span kind
@@ -183,6 +255,19 @@ public class PortalRequestSamplerTest {
 	 * @return sampling decision
 	 */
 	protected SamplingDecision sample(Sampler sampler, Context parentContext, SpanKind kind, String path, String userAgent) {
+		return shouldSample(sampler, parentContext, kind, path, userAgent).getDecision();
+	}
+
+	/**
+	 * Let the given sampler decide
+	 * @param sampler sampler
+	 * @param parentContext parent context
+	 * @param kind span kind
+	 * @param path url.path attribute, may be null
+	 * @param userAgent user_agent.original attribute, may be null
+	 * @return sampling result
+	 */
+	protected SamplingResult shouldSample(Sampler sampler, Context parentContext, SpanKind kind, String path, String userAgent) {
 		AttributesBuilder attributes = Attributes.builder();
 		if (path != null) {
 			attributes.put(PortalRequestSampler.URL_PATH, path);
@@ -190,7 +275,7 @@ public class PortalRequestSamplerTest {
 		if (userAgent != null) {
 			attributes.put(PortalRequestSampler.USER_AGENT, userAgent);
 		}
-		return sampler.shouldSample(parentContext, TRACE_ID, "span", kind, attributes.build(), Collections.emptyList()).getDecision();
+		return sampler.shouldSample(parentContext, TRACE_ID, "span", kind, attributes.build(), Collections.emptyList());
 	}
 
 	/**
@@ -200,8 +285,19 @@ public class PortalRequestSamplerTest {
 	 * @return context
 	 */
 	protected Context parent(boolean remote, TraceFlags flags) {
-		SpanContext spanContext = remote ? SpanContext.createFromRemoteParent(TRACE_ID, SPAN_ID, flags, TraceState.getDefault())
-				: SpanContext.create(TRACE_ID, SPAN_ID, flags, TraceState.getDefault());
+		return parent(remote, flags, TraceState.getDefault());
+	}
+
+	/**
+	 * Create a context with a parent span
+	 * @param remote true for a remote parent
+	 * @param flags trace flags of the parent
+	 * @param traceState trace state of the parent
+	 * @return context
+	 */
+	protected Context parent(boolean remote, TraceFlags flags, TraceState traceState) {
+		SpanContext spanContext = remote ? SpanContext.createFromRemoteParent(TRACE_ID, SPAN_ID, flags, traceState)
+				: SpanContext.create(TRACE_ID, SPAN_ID, flags, traceState);
 		return Context.root().with(Span.wrap(spanContext));
 	}
 }

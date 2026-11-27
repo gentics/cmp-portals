@@ -116,6 +116,8 @@ RUN pecl install opentelemetry protobuf \
 The extensions must be loaded in every image that runs the portal, also when tracing is disabled. The Guzzle
 instrumentation emits a PHP warning on every request when its extension is missing.
 
+The image also sets `register_argc_argv = Off`, see "Query strings in `process.command`" below.
+
 === Without Docker / Custom webserver
 
 Install the extensions with `pecl install opentelemetry protobuf` and enable them in your `php.ini`:
@@ -221,6 +223,35 @@ process detector with `OTEL_PHP_DETECTORS`, otherwise `process.pid` is missing. 
 series of its own, so sum over `instance` in your queries. When a worker process ends, its series disappears after the
 `metric_expiration` of the Prometheus exporter (default 5 minutes).
 
+=== Query strings in `process.command`
+
+The PHP SDK records the command of the process as resource attribute `process.command`, taken from
+`$_SERVER['argv']`. When `register_argc_argv` is on, the Apache module of PHP puts the query string of the request
+there. This is the PHP default when no `php.ini` is loaded, as in the official PHP Docker images. Every span, log
+record and metric of such a request then carries the query string, including `code` and `session_state` of the
+Keycloak callback, which are redacted in `url.query` and `url.full` (see "Requests").
+
+Switch it off in a `php.ini` file, in the official PHP Docker images for example in `/usr/local/etc/php/conf.d/`:
+
+```ini
+register_argc_argv = Off
+```
+
+The reference image does this in `portal-files/php-conf/php-argv.ini`. Console commands like `php artisan` still get
+their arguments: the command line of PHP ignores this setting.
+
+When you can't change the `php.ini`, overwrite the attribute instead, as values from `OTEL_RESOURCE_ATTRIBUTES` win over
+detected ones:
+
+```bash
+OTEL_RESOURCE_ATTRIBUTES=process.command=apache2
+```
+
+Do not exclude the process detector with `OTEL_PHP_DETECTORS` for this, it also provides `process.pid` (see "Metrics").
+In Kubernetes, the Helm chart adds `process.command=apache2` to its `OTEL_RESOURCE_ATTRIBUTES` (see "Kubernetes"). A value
+of `OTEL_RESOURCE_ATTRIBUTES` in `extraEnv` replaces the one of the chart, so repeat its attributes, for example
+`service.namespace=<namespace>-<release>,k8s.namespace.name=<namespace>,k8s.pod.name=$(OTEL_POD_NAME),process.command=apache2`.
+
 === Kubernetes
 
 The Helm chart of {{%GPPHP%}} sets the variables when you switch on `otel`:
@@ -234,10 +265,14 @@ otel:
 ```
 
 The chart then sets `OTEL_PHP_AUTOLOAD_ENABLED`, `OTEL_SERVICE_NAME`, the OTLP endpoint and protocol and the resource
-attributes `service.namespace`, `k8s.namespace.name` and `k8s.pod.name`. `OTEL_LOGS_EXPORTER` is set to `none`.
+attributes `service.namespace`, `k8s.namespace.name`, `k8s.pod.name` and `process.command=apache2` (see "Query strings
+in `process.command`"). Logs are sent with `OTEL_LOGS_EXPORTER=otlp`. The health checks and the Blackbox exporter are
+excluded with `OTEL_PHP_EXCLUDED_URLS='^/api/health/,^/up$,^/up\?'` and
+`OTEL_PHP_EXCLUDED_REQUEST_HEADERS='User-Agent: Blackbox Exporter/*'` (see "Requests that are not traced").
 Metrics are off (`OTEL_METRICS_EXPORTER=none`) unless you set `metricsEnabled: true`: the chart then sets
 `OTEL_METRICS_EXPORTER=otlp` and `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`. This requires the chart
-library `gentics-common` 0.4.0. A variable that you set yourself in `extraEnv` always wins.
+library `gentics-common` 0.4.0; the logs, the excluded requests and `process.command` require 0.5.0 (before, logs were
+not sent). A variable that you set yourself in `extraEnv` always wins.
 
 In the CMP umbrella chart, `global.otel.enabled=true` switches on telemetry for all components, including
 {{%GPPHP%}}, and installs a monitoring stack that receives the traces and metrics. Its Collector contains the
@@ -247,19 +282,27 @@ as described in "Metrics".
 
 === Requests that are not traced
 
-The liveness and readiness probes of the chart call `/api/health/live` and `/api/health/ready` regularly, and the
-Blackbox exporter of a monitoring stack sends requests with a User-Agent starting with `Blackbox Exporter/`. Without
-further settings, each of these requests is traced. Exclude them with:
+The liveness and readiness probes of the chart call `/api/health/live` and `/api/health/ready` regularly, Laravel
+projects often register the health route `/up`, and a Blackbox exporter checks the availability. Without further
+settings, each of these requests is traced. Exclude them with:
 
 ```bash
-OTEL_PHP_EXCLUDED_URLS='^/api/health/'
+OTEL_PHP_EXCLUDED_URLS='^/api/health/,^/up$,^/up\?'
 OTEL_PHP_EXCLUDED_REQUEST_HEADERS='User-Agent: Blackbox Exporter/*'
 ```
 
 The OpenTelemetry SDK is then not started for these requests, so they produce no spans and no log records.
-`OTEL_PHP_EXCLUDED_URLS` is a regular expression for the request URI: adjust it when the portal runs with a router
-prefix. In Kubernetes, set both variables in `extraEnv`. Requests that are not excluded are counted in
-`http.server.request.duration`; in queries, filter the metric by `http_route`.
+`OTEL_PHP_EXCLUDED_URLS` is a comma-separated list of regular expressions for the request URI. The SDK encloses each
+of them in `|`, so an entry must contain neither `|` nor `,`. Adjust the list when the portal runs with a router prefix.
+Requests that are not excluded are counted in `http.server.request.duration`; in queries, filter the metric by
+`http_route`.
+
+The Blackbox exporter sends `Blackbox-Exporter/<version>` by default (with a hyphen, version 0.29.1), which does not
+match. Set the User-Agent in the module of the exporter, e.g. `headers: {User-Agent: "Blackbox Exporter/probe"}` in
+`http`. The monitoring stack of the CMP Helm chart does this.
+
+In Kubernetes, the Helm chart sets both variables with these values (see "Kubernetes"). To change them, set them in
+`extraEnv`.
 
 === Console commands
 

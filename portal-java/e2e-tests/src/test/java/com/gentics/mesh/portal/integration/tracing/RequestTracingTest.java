@@ -2,15 +2,23 @@ package com.gentics.mesh.portal.integration.tracing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InputStream;
+import java.net.URL;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPathFactory;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.slf4j.LoggerFactory;
+import org.w3c.dom.Document;
 
 import com.gentics.mesh.portal.DefaultPortalConfig;
 import com.gentics.mesh.portal.PortalTestSetting;
@@ -19,10 +27,12 @@ import com.gentics.mesh.portal.cache.CachingHandler;
 import com.gentics.mesh.portal.config.PortalConfig;
 import com.gentics.mesh.portal.config.option.DataProviderOptions;
 import com.gentics.mesh.portal.content.TemplateHandler;
+import com.gentics.mesh.portal.log.LoggingConfigurator;
 import com.gentics.mesh.portal.tests.AbstractEndToEndTest;
 import com.gentics.mesh.portal.tracing.RequestTracing;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.PatternLayout;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.opentelemetry.api.common.AttributeKey;
@@ -116,6 +126,38 @@ public class RequestTracingTest extends AbstractEndToEndTest {
 	}
 
 	/**
+	 * Test that the request span of a page cache hit is named after the content route, like the request span of the cache
+	 * miss for the same page (also when the cache hit is answered with "304 Not Modified")
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCacheHitRouteName() throws InterruptedException {
+		String page = CONTENT_PAGE + "?test=cache-hit";
+		RawHttp.Response response = RawHttp.get(portal.portalPort(), page);
+		assertThat(response.status()).as("Response status of the cache miss").isEqualTo(200);
+		SpanData miss = ExportedSpans.assertServerRooted(ExportedSpans.trace(response.header(RequestTracing.TRACE_ID_HEADER)));
+		assertThat(miss.getName()).as("Name of the request span of the cache miss").isEqualTo("GET /*");
+
+		String languageCookie = response.header("Set-Cookie").split(";", 2)[0];
+		String eTag = response.header("ETag");
+
+		for (String[] headers : List.of(new String[] { "Cookie", languageCookie }, new String[] { "Cookie", languageCookie, "If-None-Match", eTag })) {
+			ExportedSpans.reset();
+			response = RawHttp.get(portal.portalPort(), page, headers);
+			assertThat(response.status()).as("Response status of the cache hit").isIn(200, 304);
+
+			List<SpanData> trace = ExportedSpans.trace(response.header(RequestTracing.TRACE_ID_HEADER));
+			SpanData hit = ExportedSpans.assertServerRooted(trace);
+			Optional<SpanData> cacheLookup = ExportedSpans.byName(trace, "Page cache lookup");
+			assertThat(cacheLookup).as("Cache lookup span").isPresent();
+			assertThat(cacheLookup.get().getAttributes().get(CachingHandler.CACHE_HIT)).as("Cache hit").isTrue();
+			assertThat(hit.getName()).as("Name of the request span of the cache hit (status " + response.status() + ")").isEqualTo(miss.getName());
+			assertThat(hit.getAttributes().get(HTTP_ROUTE)).as("Route of the request span of the cache hit (status " + response.status() + ")")
+				.isEqualTo(miss.getAttributes().get(HTTP_ROUTE));
+		}
+	}
+
+	/**
 	 * Test that the request span of a GenticsImageStore request is named after the GenticsImageStore route
 	 * (also after the request was rerouted to the image)
 	 * @throws InterruptedException
@@ -160,6 +202,78 @@ public class RequestTracingTest extends AbstractEndToEndTest {
 				.anySatisfy(r -> assertThat(r.getBodyValue().asString()).containsAnyOf("/api/clearCache", "Cache clear"));
 		} finally {
 			logger.detachAppender(appender);
+		}
+	}
+
+	/**
+	 * Test that the default log pattern of the portal ({@code logback.default.xml}) prints the trace ID only in log lines of
+	 * traced requests. For requests, which are not traced, the agent puts the IDs of the span, which is not sampled,
+	 * into the MDC.
+	 * @throws Exception
+	 */
+	@Test
+	public void testTraceIdInLogLinesOnlyForTracedRequests() throws Exception {
+		Logger logger = (Logger) LoggerFactory.getLogger("com.gentics.mesh.portal");
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+
+		PatternLayout layout = new PatternLayout();
+		layout.setContext(logger.getLoggerContext());
+		layout.setPattern(defaultLogPattern());
+		layout.start();
+
+		Predicate<ILoggingEvent> clearCacheEvent = e -> e.getFormattedMessage().contains("/api/clearCache") || e.getFormattedMessage().contains("Cache clear");
+
+		try {
+			// the cache clear endpoint logs, whether the request is allowed or not
+			RawHttp.Response response = RawHttp.request(portal.portalPort(), "POST", "/api/clearCache", "{\"key\":\"wrong\"}",
+					"Content-Type", "application/json");
+			String traceId = response.header(RequestTracing.TRACE_ID_HEADER);
+			ExportedSpans.trace(traceId);
+
+			assertThat(appender.list).as("Log lines of the traced request")
+				.filteredOn(clearCacheEvent)
+				.isNotEmpty()
+				.allSatisfy(e -> assertThat(layout.doLayout(e)).contains("] trace_id=" + traceId + " - "));
+
+			appender.list.clear();
+			response = RawHttp.request(portal.portalPort(), "POST", "/api/clearCache", "{\"key\":\"wrong\"}",
+					"Content-Type", "application/json", "User-Agent", "Blackbox Exporter/0.27.0");
+			assertThat(response.header(RequestTracing.TRACE_ID_HEADER)).as("Trace ID header of the request, which is not traced").isNull();
+
+			assertThat(appender.list).as("Log events of the request, which is not traced")
+				.filteredOn(clearCacheEvent)
+				.isNotEmpty()
+				.allSatisfy(e -> {
+					assertThat(e.getMDCPropertyMap()).as("MDC of " + e.getFormattedMessage()).containsKeys("trace_id", "trace_flags");
+					assertThat(Integer.parseInt(e.getMDCPropertyMap().get("trace_flags"), 16) & 1).as("Sampled flag in the MDC of " + e.getFormattedMessage())
+						.isZero();
+				})
+				.allSatisfy(e -> assertThat(layout.doLayout(e)).as("Log line").doesNotContain("trace_id"));
+		} finally {
+			logger.detachAppender(appender);
+			layout.stop();
+		}
+	}
+
+	/**
+	 * Get the pattern of the STDOUT appender from the default logging configuration of the portal (from the module of the
+	 * {@link LoggingConfigurator}, the test classpath contains another logback.default.xml of Mesh)
+	 * @return log pattern
+	 * @throws Exception
+	 */
+	private String defaultLogPattern() throws Exception {
+		String module = LoggingConfigurator.class.getProtectionDomain().getCodeSource().getLocation().getPath();
+		Optional<URL> configUrl = Collections.list(RequestTracingTest.class.getClassLoader().getResources("logback.default.xml")).stream()
+			.filter(url -> url.getPath().contains(module))
+			.findFirst();
+		assertThat(configUrl).as("Default logging configuration in " + module).isPresent();
+
+		try (InputStream in = configUrl.get().openStream()) {
+			Document config = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(in);
+
+			return XPathFactory.newInstance().newXPath().evaluate("/configuration/appender[@name='STDOUT']/encoder/pattern", config);
 		}
 	}
 

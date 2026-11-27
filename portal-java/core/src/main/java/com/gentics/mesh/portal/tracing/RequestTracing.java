@@ -56,6 +56,11 @@ public final class RequestTracing {
 	public static final Set<String> OAUTH_CALLBACK_PARAMETERS = Set.of("code", "session_state");
 
 	/**
+	 * Route of the content requests
+	 */
+	public static final String CONTENT_ROUTE = "/*";
+
+	/**
 	 * Name of the tracer for spans created by the portal
 	 */
 	public static final String INSTRUMENTATION_NAME = "com.gentics.mesh.portal";
@@ -87,9 +92,19 @@ public final class RequestTracing {
 	 */
 	public static Handler<RoutingContext> route(String route) {
 		return rc -> {
-			HttpServerRoute.update(Context.current(), HttpServerRouteSource.NESTED_CONTROLLER, route);
+			setRoute(route);
 			rc.next();
 		};
+	}
+
+	/**
+	 * Set the given route as {@code http.route} (and in the name) of the server span of the current request. As with
+	 * the routes set by the agent, the longest route of a request wins.
+	 *
+	 * @param route The route template, e.g. {@code /api/forms/form/:formUuid/:action}
+	 */
+	public static void setRoute(String route) {
+		HttpServerRoute.update(Context.current(), HttpServerRouteSource.NESTED_CONTROLLER, route);
 	}
 
 	/**

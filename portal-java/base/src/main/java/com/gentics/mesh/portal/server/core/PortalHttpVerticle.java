@@ -212,7 +212,7 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 			.withPathRegex(Constants.ROUTE_CATCH_ALL)
 			.withRAMLPath("/*")
 			.withOrder(RouteOrder.CONTENT_ROUTES.getOrder())
-			.withHandler(RequestTracing.route("/*"))
+			.withHandler(RequestTracing.route(RequestTracing.CONTENT_ROUTE))
 			.withHandler(contentHandler)
 			.withExampleResponse(HttpResponseStatus.OK, "Requested content, either page, or binary data, or any other resource")
 			.build();

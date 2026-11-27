@@ -42,7 +42,8 @@
         },
         "files": [
             "src/helpers.php",
-            "src/collision.php"
+            "src/collision.php",
+            "src/opentelemetry.php"
         ]
     },
     "autoload-dev": {

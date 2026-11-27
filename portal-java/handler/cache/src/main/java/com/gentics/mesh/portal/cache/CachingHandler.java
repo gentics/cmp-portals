@@ -174,11 +174,14 @@ public class CachingHandler extends AbstractBaseHandler {
 
 			// Check whether the request etag matches up with the found etag hash of the cache hit.
 			// In this case we can just return a 304 instead of the actual content.
+			// Responses from the cache end before the content route, which names the request span, is reached.
 			if (matchesETag(rc, hit)) {
+				RequestTracing.setRoute(RequestTracing.CONTENT_ROUTE);
 				rc.response()
 					.setStatusCode(HttpResponseStatus.NOT_MODIFIED.code())
 					.end();
 			} else if (hit.getContent() != null) {
+				RequestTracing.setRoute(RequestTracing.CONTENT_ROUTE);
 				rc.response()
 					.putHeader(HttpHeaders.ETAG, hit.getEtagHeader())
 					.putHeader(HttpHeaders.CONTENT_TYPE, String.format("%s; charset=UTF-8", TemplateHandler.DEFAULT_CONTENT_TYPE))
