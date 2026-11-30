@@ -1,0 +1,1 @@
+Fixed an issue with template loading, where the path wasn't resolved properly when the template was cached.

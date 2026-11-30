@@ -10,6 +10,7 @@ import com.gentics.mesh.portal.branch.BranchProviderImpl;
 import com.gentics.mesh.portal.cache.CacheProviderImpl;
 import com.gentics.mesh.portal.client.MeshRestClientProvider;
 import com.gentics.mesh.portal.config.PortalConfig;
+import com.gentics.mesh.portal.content.PortalHandlebarsTemplateEngine;
 import com.gentics.mesh.portal.config.option.MeshOptions;
 import com.gentics.mesh.portal.config.option.VertxOptions;
 import com.gentics.mesh.portal.monitoring.OkHttpCallStateEventListener;
@@ -37,7 +38,6 @@ import io.vertx.ext.web.handler.LoggerHandler;
 import io.vertx.ext.web.handler.StaticHandler;
 import io.vertx.ext.web.handler.TemplateHandler;
 import io.vertx.ext.web.templ.handlebars.HandlebarsTemplateEngine;
-import io.vertx.ext.web.templ.handlebars.impl.HandlebarsTemplateEngineImpl;
 import io.vertx.micrometer.MicrometerMetricsFactory;
 import okhttp3.Dispatcher;
 import okhttp3.OkHttpClient;
@@ -227,7 +227,7 @@ public class PortalModule {
 	@Provides
 	@Singleton
 	public static HandlebarsTemplateEngine handlebarsTemplateEngine(Vertx vertx) {
-		return new HandlebarsTemplateEngineImpl(vertx, ".hbs");
+		return new PortalHandlebarsTemplateEngine(vertx, ".hbs");
 	}
 
 	@Provides
