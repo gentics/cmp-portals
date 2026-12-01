@@ -142,6 +142,8 @@ tolerations: []
 ## podAntiAffinity block here.
 affinity: {}
 
+# Probes using the monitoring HTTP port are omitted when monitoring.enabled is false.
+# To use a custom TCP or exec probe, set its httpGet field to null.
 # Default values for livenessProbe
 livenessProbe:
   httpGet:
