@@ -125,34 +125,18 @@ class FormGeneratorTest extends TestCase
     }
 
     /**
-     * With a router prefix, the FormGen API routes only exist under that
-     * prefix, so the prefix is exposed as data-channel-name for the web app
+     * The FormGen API uses the project name as data-channel-name for the web app
      * to build its API and translation URLs (SUP-20384).
      */
-    public function testFormGeneratorRenderEmitsChannelNameForRouterPrefix()
+    public function testFormGeneratorRenderEmitsChannelNameForProjectName()
     {
-        config(['portal.routerPrefix' => 'project1']);
+        config(['portal.projectName' => 'project1']);
 
         $fg = new FormGeneratorHandler($this->portalPhp);
         $markup = $fg->render(static::$testFormUuid);
 
         $this->assertNotNull($markup);
         $this->assertStringContainsString('data-channel-name="project1"', $markup);
-    }
-
-    /**
-     * Without a router prefix, no data-channel-name attribute is emitted, so
-     * the web app keeps calling the API at the site root.
-     */
-    public function testFormGeneratorRenderOmitsChannelNameWithoutRouterPrefix()
-    {
-        config(['portal.routerPrefix' => '']);
-
-        $fg = new FormGeneratorHandler($this->portalPhp);
-        $markup = $fg->render(static::$testFormUuid);
-
-        $this->assertNotNull($markup);
-        $this->assertStringNotContainsString('data-channel-name', $markup);
     }
 
     /**
