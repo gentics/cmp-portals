@@ -39,7 +39,7 @@ For the preview of forms in pages inside the {{%CMS%}}, the respective blade tem
     <head>
         ...
 
-	    @if(isCmsPreview())
+	    @if(isPreviewMode())
 	    <base href="{{ Helper::portalBaseUrl() }}">
 	    @endif
     </head>
