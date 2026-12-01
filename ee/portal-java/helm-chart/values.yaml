@@ -81,6 +81,10 @@ service:
   type: ClusterIP
   port: 80
   useHttp2: false
+  ## Port of the monitoring server (health checks and Prometheus metrics at /metrics),
+  ## not exposed by the ingress
+  monitoring:
+    port: 3001
 
 ingress:
   enabled: false

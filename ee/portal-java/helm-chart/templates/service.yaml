@@ -14,6 +14,10 @@ spec:
       {{- if .Values.service.useHttp2 }}
       appProtocol: h2c
       {{- end }}
+    - port: {{ .Values.service.monitoring.port }}
+      targetPort: monitoring
+      protocol: TCP
+      name: monitoring
 
   selector:
     {{- include "gentics-portal.selectorLabels" . | nindent 4 }}
