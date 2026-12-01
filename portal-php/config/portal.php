@@ -562,7 +562,7 @@ return [
     |       Keycloak 18.0.0+ uses a new method when Logout URL called
     |       to make redirect back work. Disable, if you use older Keycloak.
     |
-    | fallbackToAdminByDefault:
+    | noAdminClientByDefault:
     |       This behavior disables using adminClient by default when
     |       authentication is disabled.
     |
@@ -637,7 +637,7 @@ return [
     ],
 
     /*
-    | 
+    |
     | Enable or disable serving OpenAPI v3.0 YAML specification for the Portal | PHP API
     |
     */

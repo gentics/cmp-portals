@@ -516,7 +516,7 @@ class PortalPhp
         }
 
         if ($this->config('meshUseHttp2', false, true)) {
-            if (extension_loaded('curl') && (curl_version()["features"] & CURL_VERSION_HTTP2 !== 0)) {
+            if (extension_loaded('curl') && ((curl_version()["features"] & CURL_VERSION_HTTP2) !== 0)) {
                 // Enable HTTP/2 connectivity to Mesh, if requested, and the environment supports it
                 $clientConfigurationVersion = [
                     'version' => '2'

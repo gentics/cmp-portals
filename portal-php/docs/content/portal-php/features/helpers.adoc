@@ -9,6 +9,131 @@ description: "Built-in helpers for the base URL, navigation and breadcrumbs, and
 
 {{%GPPHP%}} has some built-in helpers for navigation, breadcrumbs and the portal's base URL. However, these can be easily extended.
 
+== Global helpers
+
+Certain helpers are defined on the global scope, to be easily accessible in templates.
+
+=== `renderBlade` helper
+
+Renders the given string with the blade engine
+
+NOTE: Unlike the @eval directive, the Blade template passed will not have access to variables defined in the parent template automatically. But you can pass get_defined_vars() to forward them.
+
+```php
+function renderBlade($php = "", array $data = []): false|string
+```
+
+* `$php`: Blade template string
+* `$data`: Optional variables passed to the template
+* `return`: The compiled blade string
+
+Example:
+
+```php
+<?php echo renderBlade('{{ $myVar }} ', [
+    'myVar' => 'hello world',
+]); ?>
+```
+
+=== `filterArrayWildcard` helper
+
+Filters the array $original with the array $filter.
+Each entry of $original is compared with each entry of $filter.
+If one of the entries matches the filter, the entry is not removed.
+
+```php
+function filterArrayWildcard(array $original, array $filter): array
+```
+
+* `$original`: Input array
+* `$filter`: Filter list with wildcard support
+* `return`: Filtered list
+
+=== `renderMode` helper
+
+Returns the current renderMode name in lowercase
+
+```php
+function renderMode(): int|string
+```
+
+Example:
+```php
+@if (renderMode() === 'edit') {
+    Hello Edit Mode!
+}
+```
+
+=== `authEnabled` helper
+
+Returns the state of the authentication feature
+
+```php
+function authEnabled(): bool
+```
+
+Example:
+
+```php
+@if (authEnabled()) {
+    <a href="/login">Login now</a>
+}
+```
+
+=== `gisImage` helper
+
+Corrects GenticsImageStore url in a string
+
+```php
+function gisImage(?string $image): mixed
+```
+
+* `$image`: String which may contain /GenticsImageStore/ url to prepend with routerPrefix
+
+=== `routerPrefix` helper
+
+Returns the router prefix based on the configuration or environment variable
+
+```php
+function routerPrefix(): mixed
+```
+
+=== `assetRel` helper
+
+Generate an absolute to root asset path for the application.
+See `\Illuminate\Routing\UrlGenerator::asset` For the `$path` and `$secure` params.
+
+```php
+function assetRel($path, $secure = null, $publishModeAware = false): string
+```
+
+* `$publishModeAware`: If true and the CMS is not in publish mode, remove the routerPrefix from the path
+
+=== `urlRel` helper
+
+Generate an absolute to root url for the application.
+See `\Illuminate\Routing\UrlGenerator::to` For the `$path`, `$parameters` and `$secure` params
+
+```php
+function urlRel($path = null, $parameters = [], $secure = null): \Illuminate\Contracts\Routing\UrlGenerator|string
+```
+
+=== `isPreviewMode` helper
+
+Tells if the current state is CMS Preview or not by the actual controller name.
+
+```php
+function isPreviewMode(): bool
+```
+
+=== `isEditMode` helper
+
+Tells if the current state is CMS Edit or not by the actual controller name.
+
+```php
+function isEditMode(): bool
+```
+
 == `portalBaseUrl` helper
 
 Returns the absolute base URL of the portal, e.g. to render a `<base>` tag when portal markup is embedded on another domain (such as form previews rendered inside the Gentics CMS):
@@ -61,7 +186,7 @@ class MyHelpers extends BaseHelper
     {
         return strtolower($string);
     }
-    
+
     // Helper::upperCase('String'); -> 'STRING'
     public function upperCaseHelper (string $string)
     {
@@ -89,7 +214,7 @@ class MyHelpers extends BaseHelper
     {
         return strtolower($string);
     }
-    
+
     // Helper::myUpperCase('String'); -> 'STRING'
     public function upperCaseUtility (string $string)
     {
