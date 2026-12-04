@@ -34,7 +34,8 @@ class ProjectGraphqlLoader extends GraphqlLoader
         if (file_exists($projectGraphqlPath)) {
             return $projectGraphqlPath;
         } else {
-            return resource_path('graphql/' . $path);
+            // the queries of the portal implementation (of a CMS branch, if used)
+            return parent::templatePath($path);
         }
     }
 }

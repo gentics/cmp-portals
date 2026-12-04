@@ -137,4 +137,27 @@ public class HostnameBranchSelectorTest extends AbstractPortalTest {
 		verify(rc).put(PortalRoutingContext.BRANCH_KEY, branch2);
 		verify(rc).next();
 	}
+
+	/**
+	 * Test that a branch for a CMS branch (tagged with {@link BranchProvider#CMS_BRANCH_TAGFAMILY}) is never selected,
+	 * although it has the same hostname as its base branch
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCmsBranchNotSelected() throws InterruptedException {
+		BranchResponse cmsBranch = branch("branch cmsbranch 1", "host", tag(BranchProvider.CMS_BRANCH_TAGFAMILY, "1"),
+				tag(BranchProvider.CHANNEL_UUID_TAGFAMILY, "cmsbranch-1"));
+		BranchResponse base = branch("branch", "host");
+
+		BranchProvider branchProvider = mockBranchProvider(cmsBranch, base);
+		HostnameBranchSelector branchSelector = new HostnameBranchSelector(config, branchProvider);
+
+		TestRoutingContext rc = mockRoutingContext("", "");
+		mockHost(rc, "host");
+
+		branchSelector.handle(rc);
+		assertThat(rc.await()).as("Routing Context was ended").isTrue();
+		verify(rc).put(PortalRoutingContext.BRANCH_KEY, base);
+		verify(rc).next();
+	}
 }

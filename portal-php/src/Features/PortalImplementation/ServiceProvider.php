@@ -36,6 +36,11 @@ class ServiceProvider extends ServiceProviderIlluminate
                 storage_path('app/portal-implementation')
             );
         });
+
+        // Portal implementation of a CMS branch used for the current request
+        $this->app->scoped(BranchImplementation::class, function ($app) {
+            return new BranchImplementation($app[PortalImplementationService::class]);
+        });
     }
 
     /**

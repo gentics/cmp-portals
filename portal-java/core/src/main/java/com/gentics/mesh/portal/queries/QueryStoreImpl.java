@@ -90,6 +90,18 @@ public class QueryStoreImpl implements QueryStore {
 	}
 
 	/**
+	 * Create a query store for the queries in the given folder (e.g. the queries of the portal implementation of a CMS
+	 * branch).
+	 *
+	 * @param config The portal configuration
+	 * @param queryPath The folder containing the query files
+	 * @return query store for the folder
+	 */
+	public static QueryStoreImpl forPath(PortalConfig config, Path queryPath) {
+		return new QueryStoreImpl(config, queryPath.toAbsolutePath(), config.getMeshProject());
+	}
+
+	/**
 	 * Get the GraphQL query to load an object by its path.
 	 *
 	 * @return The GraphQL query to load an object by its path

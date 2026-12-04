@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Log;
  * of the root node of the configured Mesh project (default branch), and has the configured keyword in its field
  * "keyword". Its binary field "package" contains a zip file, which is extracted by the
  * {@see PortalImplementationExtractor}. The package is only extracted again, when its checksum changed.
+ *
+ * The portal implementation of a CMS branch is published by the CMS into a separate Mesh branch. It is loaded by
+ * {@see syncBranch()} (with the same keyword) from that Mesh branch into a separate folder per Mesh branch below the
+ * folder {@see BRANCHES_DIR} of the state folder.
  */
 class PortalImplementationService
 {
@@ -35,6 +39,9 @@ class PortalImplementationService
 
     /** Name of the cache lock preventing concurrent synchronizations */
     public const LOCK_NAME = 'portal-implementation-sync';
+
+    /** Name of the folder (in the state folder) containing the portal implementations of CMS branches */
+    public const BRANCHES_DIR = 'branches';
 
     /** Maximum duration of a synchronization in seconds (for the lock) */
     public const LOCK_SECONDS = 600;
@@ -167,18 +174,124 @@ GRAPHQL;
      */
     protected function doSync(): string
     {
+        $status = $this->load(null, $this->targets, $this->stateDir);
+
+        if ($status === self::STATUS_UPDATED) {
+            $this->clearCaches();
+            Log::info(sprintf('Portal implementation %s was updated', $this->getKeyword()));
+        }
+
+        return $status;
+    }
+
+    /**
+     * Get the target paths of the package folders for the portal implementation of the Mesh branch with the given UUID.
+     *
+     * @param string $branchUuid
+     * @return array Map of package folder names to the target paths
+     */
+    public function getBranchTargets(string $branchUuid): array
+    {
+        $dir = $this->getBranchDir($branchUuid);
+        $targets = [];
+
+        foreach (array_keys($this->targets) as $folder) {
+            $targets[$folder] = $dir . '/' . $folder;
+        }
+
+        return $targets;
+    }
+
+    /**
+     * Load the portal implementation from the given Mesh branch and extract its package into the folders for this
+     * branch (see {@see getBranchTargets()}), if it changed since the last synchronization of the branch.
+     *
+     * @param array $branch Mesh branch (with name and uuid)
+     * @param bool $force true to always check for changes, false to only check, when the branch was not synchronized
+     *      before
+     * @return array|null Map of package folder names to the target paths, or null, when no portal implementation is
+     *      configured, or the branch does not contain the portal implementation
+     * @throws \Throwable When the portal implementation could not be loaded or extracted
+     */
+    public function syncBranch(array $branch, bool $force = true): ?array
+    {
+        if (!$this->isEnabled()) {
+            return null;
+        }
+
+        $uuid = $branch['uuid'];
+        $dir = $this->getBranchDir($uuid);
+        $targets = $this->getBranchTargets($uuid);
+
+        if ($force || empty($this->readState($dir))) {
+            Cache::lock(self::LOCK_NAME . '-' . $uuid, self::LOCK_SECONDS)->block(
+                self::LOCK_SECONDS,
+                function () use ($branch, $dir, $targets) {
+                    $status = $this->load($branch['name'], $targets, $dir);
+
+                    if ($status === self::STATUS_NOT_FOUND) {
+                        $this->writeState(['status' => self::STATUS_NOT_FOUND], $dir);
+                    } elseif ($status === self::STATUS_UPDATED) {
+                        Log::info(sprintf(
+                            'Portal implementation %s in branch %s was updated',
+                            $this->getKeyword(),
+                            $branch['name']
+                        ));
+                    }
+                }
+            );
+        }
+
+        return Arr::get($this->readState($dir), 'status') === self::STATUS_NOT_FOUND ? null : $targets;
+    }
+
+    /**
+     * Get the folder for the portal implementation of the Mesh branch with the given UUID.
+     *
+     * @param string $branchUuid
+     * @return string
+     */
+    protected function getBranchDir(string $branchUuid): string
+    {
+        return $this->stateDir . '/' . self::BRANCHES_DIR . '/' . basename($branchUuid);
+    }
+
+    /**
+     * Load the portal implementation from Mesh and extract its package into the targets, if its checksum differs from
+     * the checksum in the state of the state folder.
+     *
+     * @param string|null $branchName Name of the Mesh branch, null for the default branch
+     * @param array $targets Map of package folder names to the target paths
+     * @param string $stateDir Folder for the state, the temporary files and the backups of the static folder
+     * @return string STATUS_NOT_FOUND, STATUS_UNCHANGED or STATUS_UPDATED
+     * @throws \Throwable
+     */
+    protected function load(?string $branchName, array $targets, string $stateDir): string
+    {
         $keyword = $this->getKeyword();
         $project = $this->portalPhp->config('projectName');
         $client = $this->portalPhp->getAdminMeshClient();
-        $node = $this->findImplementation($client, $project, $keyword);
+        $location = $branchName === null
+            ? sprintf('Mesh project %s', $project)
+            : sprintf('branch %s of Mesh project %s', $branchName, $project);
+        $fallback = $branchName === null ? 'using local files' : 'using the default portal implementation';
+        $node = $this->findImplementation($client, $project, $keyword, $branchName);
 
         if ($node === null) {
-            Log::warning(sprintf(
-                'Portal implementation %s (schema %s) not found in Mesh project %s, using local files',
+            $message = sprintf(
+                'Portal implementation %s (schema %s) not found in %s, %s',
                 $keyword,
                 $this->getSchema(),
-                $project
-            ));
+                $location,
+                $fallback
+            );
+
+            if ($branchName === null) {
+                Log::warning($message);
+            } else {
+                Log::debug($message);
+            }
+
             return self::STATUS_NOT_FOUND;
         }
 
@@ -186,42 +299,63 @@ GRAPHQL;
         $package = Arr::get($node, 'fields.' . self::FIELD_PACKAGE);
 
         if (empty($package) || empty($package['binaryUuid'])) {
-            Log::warning(sprintf('Portal implementation %s (%s) has no package, using local files', $keyword, $uuid));
+            Log::warning(sprintf(
+                'Portal implementation %s (%s) in %s has no package, %s',
+                $keyword,
+                $uuid,
+                $location,
+                $fallback
+            ));
             return self::STATUS_NOT_FOUND;
         }
 
         $checksum = $package['sha512sum'] ?? null;
 
-        if ($checksum !== null && $checksum === Arr::get($this->readState(), 'checksum')) {
+        if ($checksum !== null && $checksum === Arr::get($this->readState($stateDir), 'checksum')) {
             return self::STATUS_UNCHANGED;
         }
 
         Log::info(sprintf(
-            'Downloading package %s of portal implementation %s (%s)',
+            'Downloading package %s of portal implementation %s (%s) from %s',
             $package['fileName'] ?? '',
             $keyword,
-            $uuid
+            $uuid,
+            $location
         ));
 
-        if (!is_dir($this->stateDir)) {
-            mkdir($this->stateDir, 0777, true);
+        if (!is_dir($stateDir)) {
+            mkdir($stateDir, 0777, true);
         }
 
-        $zipFile = tempnam($this->stateDir, 'package-');
+        $zipFile = tempnam($stateDir, 'package-');
 
         try {
-            $this->downloadPackage($client, $project, $uuid, $node['language'] ?? null, $zipFile);
-            $this->extractor->extract($zipFile, $this->targets, $this->stateDir);
+            $this->downloadPackage($client, $project, $uuid, $node['language'] ?? null, $zipFile, $branchName);
+            $this->extractor->extract($zipFile, $targets, $stateDir);
         } finally {
             @unlink($zipFile);
         }
 
-        $this->writeState(['keyword' => $keyword, 'uuid' => $uuid, 'checksum' => $checksum]);
-        $this->clearCaches();
-
-        Log::info(sprintf('Portal implementation %s was updated', $keyword));
+        $this->writeState(['keyword' => $keyword, 'uuid' => $uuid, 'checksum' => $checksum], $stateDir);
 
         return self::STATUS_UPDATED;
+    }
+
+    /**
+     * Get the query parameters for the published version in the given branch.
+     *
+     * @param string|null $branchName Name of the Mesh branch, null for the default branch
+     * @return array
+     */
+    protected function versionParameters(?string $branchName): array
+    {
+        $parameters = ['version' => 'published'];
+
+        if ($branchName !== null) {
+            $parameters['branch'] = $branchName;
+        }
+
+        return $parameters;
     }
 
     /**
@@ -231,16 +365,21 @@ GRAPHQL;
      * @param MeshClient $client
      * @param string $project
      * @param string $keyword
+     * @param string|null $branchName Name of the Mesh branch, null for the default branch
      * @return array|null The node as returned by {@see IMPLEMENTATION_QUERY}
      * @throws PortalPhpException When the query returned errors
      */
-    protected function findImplementation(MeshClient $client, string $project, string $keyword): ?array
-    {
+    protected function findImplementation(
+        MeshClient $client,
+        string $project,
+        string $keyword,
+        ?string $branchName = null
+    ): ?array {
         $query = str_replace(self::SCHEMA_PLACEHOLDER, $this->getSchema(), self::IMPLEMENTATION_QUERY);
         $response = $client->graphQL(
             $project,
             ['query' => $query, 'variables' => ['keyword' => $keyword]],
-            ['version' => 'published']
+            $this->versionParameters($branchName)
         )->send()->toArray();
 
         if (!empty($response['errors'])) {
@@ -282,19 +421,21 @@ GRAPHQL;
      * @param string $uuid
      * @param string|null $language
      * @param string $file
+     * @param string|null $branchName Name of the Mesh branch, null for the default branch
      */
     protected function downloadPackage(
         MeshClient $client,
         string $project,
         string $uuid,
         ?string $language,
-        string $file
+        string $file,
+        ?string $branchName = null
     ) {
         $nodeRequest = $client->findNodeByUuid($project, $uuid);
         $uri = $nodeRequest->getUri();
         $path = rtrim($uri->getPath(), '/') . '/binary/' . self::FIELD_PACKAGE;
         $request = $nodeRequest->withUri($uri->withPath($path));
-        $query = ['version' => 'published'];
+        $query = $this->versionParameters($branchName);
 
         if (!empty($language)) {
             $query['lang'] = $language;
@@ -315,20 +456,28 @@ GRAPHQL;
     }
 
     /**
+     * @param string|null $stateDir State folder, null for the state folder of the default portal implementation
      * @return array
      */
-    protected function readState(): array
+    protected function readState(?string $stateDir = null): array
     {
-        $file = $this->stateDir . '/' . self::STATE_FILE;
+        $file = ($stateDir ?? $this->stateDir) . '/' . self::STATE_FILE;
 
         return is_file($file) ? (json_decode(file_get_contents($file), true) ?: []) : [];
     }
 
     /**
      * @param array $state
+     * @param string|null $stateDir State folder, null for the state folder of the default portal implementation
      */
-    protected function writeState(array $state)
+    protected function writeState(array $state, ?string $stateDir = null)
     {
-        file_put_contents($this->stateDir . '/' . self::STATE_FILE, json_encode($state, JSON_PRETTY_PRINT));
+        $stateDir = $stateDir ?? $this->stateDir;
+
+        if (!is_dir($stateDir)) {
+            mkdir($stateDir, 0777, true);
+        }
+
+        file_put_contents($stateDir . '/' . self::STATE_FILE, json_encode($state, JSON_PRETTY_PRINT));
     }
 }

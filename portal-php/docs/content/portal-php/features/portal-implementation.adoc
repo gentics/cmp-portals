@@ -126,3 +126,44 @@ The files of the folder `static` are copied into the folder `public/static` of t
 For example, the entry `static/css/main.css` of the package is copied to `public/static/css/main.css` and served as `/static/css/main.css`.
 
 The portal keeps track of the files it copied (in `storage/app/portal-implementation`). When a later version of the portal implementation no longer contains a file, the file is removed, and the original file of the portal is restored, if the portal implementation had replaced one.
+
+== Portal implementation of a CMS branch
+
+When a page is rendered in a branch of the {{%CMS%}}, and the branch contains changed portal implementations, the {{%CMS%}} publishes the portal implementations of the branch into a separate {{%Mesh%}} branch, which is named `[base branch] cmsbranch [global ID of the CMS branch]` and tagged with `gcmsCmsBranch:[global ID of the CMS branch]`. The base branch is the {{%Mesh%}} branch of the node or channel. The {{%CMS%}} adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the preview requests and to the requests for static files, which it forwards to the portal.
+
+For a preview request with this parameter, the portal
+
+. determines the base branch: the branch of the channel (query parameter `channelUuid`), or the latest branch of the project,
+. looks for the {{%Mesh%}} branch with the name and the tag of the {{%CMS%}} branch based on this branch (when it is not found in the cached list of branches, the branches are loaded again). When there is none (because the {{%CMS%}} branch contains no changed portal implementation, or it was not yet published), the request is handled as if it had no parameter `cmsBranch`,
+. loads the content from this {{%Mesh%}} branch,
+. loads the configured portal implementation (`portal.portalImplementation`) from this {{%Mesh%}} branch (the package is only downloaded, when its checksum changed), and extracts its package into the folder `storage/app/portal-implementation/branches/[uuid of the Mesh branch]`, with the subfolders `views`, `graphql`, `lang` and `static`,
+. uses these folders before the folders of the default portal implementation: views and GraphQL queries are taken from the folders of the {{%CMS%}} branch, when they contain them, and the translations of the {{%CMS%}} branch override the default translations. When the {{%Mesh%}} branch does not contain the portal implementation, the default portal implementation is used.
+
+The {{%Mesh%}} branches of CMS branches are never selected for requests by host name or path prefix, so they are not used for normal requests.
+
+=== Static files of a CMS branch
+
+Requests for `/static/...` with the query parameter `cmsBranch` are handled by the portal (route `static`): it serves the file of the portal implementation of the {{%CMS%}} branch, or the file of `public/static`, when the {{%CMS%}} branch has no portal implementation or it does not contain the file. These responses are not stored in the full response cache. The portal implementation of the {{%CMS%}} branch is only loaded by these requests, when it was not loaded before (normally, the preview loads it). Requests without the parameter are handled like before.
+
+Since the web server normally serves the files in `public/static` directly, it must pass requests with the parameter `cmsBranch` to the portal, e.g. for Apache (before the rules of the portal in `public/.htaccess`):
+
+```apache
+RewriteEngine On
+RewriteCond %{QUERY_STRING} (^|&)cmsBranch= [NC]
+RewriteRule ^static/ index.php [L]
+```
+
+or for nginx:
+
+```nginx
+location /static/ {
+    if ($arg_cmsBranch) {
+        rewrite ^ /index.php last;
+    }
+    try_files $uri /index.php?$query_string;
+}
+```
+
+Without this rule, the static files of the default portal implementation are served for pages in CMS branches.
+
+The folder `storage/app/portal-implementation/branches` must be writable (it is below `storage/app/portal-implementation`, see <<_writable_folders>>). The folders of {{%Mesh%}} branches of deleted CMS branches are not removed. The full response cache is not cleared, when the portal implementation of a CMS branch is updated.

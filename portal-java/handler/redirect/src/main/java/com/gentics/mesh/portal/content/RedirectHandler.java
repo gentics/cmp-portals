@@ -315,7 +315,7 @@ public class RedirectHandler extends AbstractBaseHandler {
 		log.debug("Loading languages for status page {}", path);
 
 		GraphQLRequest request = new GraphQLRequest()
-			.setQuery(queryStore.getLanguagesQuery())
+			.setQuery(prc.getQueryStore(queryStore).getLanguagesQuery())
 			.setVariables(new JsonObject().put("path", path));
 
 		return meshClient.graphql(projectName, request, prc.getVersion()).toSingle()

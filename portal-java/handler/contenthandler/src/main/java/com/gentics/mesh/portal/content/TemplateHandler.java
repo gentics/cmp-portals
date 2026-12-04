@@ -14,6 +14,8 @@ import com.gentics.mesh.portal.api.monitoring.PortalMetric;
 import com.gentics.mesh.portal.api.monitoring.PortalTimer;
 import com.gentics.mesh.portal.cache.CachingHandler;
 import com.gentics.mesh.portal.config.PortalConfig;
+import com.gentics.mesh.portal.context.PortalRoutingContext;
+import com.gentics.mesh.portal.implementation.ImplementationPaths;
 import com.gentics.mesh.portal.handler.AbstractBaseHandler;
 
 import io.vertx.core.Completable;
@@ -67,12 +69,20 @@ public class TemplateHandler extends AbstractBaseHandler {
 	 * Create a handler for {@link Vertx#rxExecuteBlocking(Handler, boolean) rxExecuteBlocking} which renders the
 	 * data from the routing context.
 	 *
+	 * <p>
+	 *     The template is taken from the templates folder of the portal implementation of a CMS branch, when the request
+	 *     uses one, and from the configured templates path otherwise.
+	 * </p>
+	 *
 	 * @param rc The current routing context
 	 * @param filename The filename of the template to render
 	 * @return A handler which renders the data of <code>rc</code>
 	 */
 	private Future<Buffer> renderHandler(RoutingContext rc, String filename) {
-		return engine.render(rc.data(),	new File(options.getTemplatesPath(), RFC3986.normalizePath(filename)).getAbsolutePath());
+		ImplementationPaths paths = PortalRoutingContext.wrap(rc).getImplementationPaths();
+		String templatesPath = paths != null ? paths.templates().toString() : options.getTemplatesPath();
+
+		return engine.render(rc.data(),	new File(templatesPath, RFC3986.normalizePath(filename)).getAbsolutePath());
 	}
 
 	/**

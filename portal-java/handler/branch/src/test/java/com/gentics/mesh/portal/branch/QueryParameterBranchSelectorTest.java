@@ -94,4 +94,26 @@ public class QueryParameterBranchSelectorTest extends AbstractPortalTest {
 		verify(rc, never()).put(Mockito.anyString(), Mockito.any());
 		verify(rc).next();
 	}
+
+	/**
+	 * Test that a branch for a CMS branch (tagged with {@link BranchProvider#CMS_BRANCH_TAGFAMILY}) is not selected by its channel UUID tag
+	 * @throws InterruptedException
+	 */
+	@Test
+	public void testCmsBranchNotSelected() throws InterruptedException {
+		BranchResponse cmsBranch = branch("branch cmsbranch 1", "host", tag(BranchProvider.CMS_BRANCH_TAGFAMILY, "1"),
+				tag(BranchProvider.CHANNEL_UUID_TAGFAMILY, "cmsbranch-1"));
+		BranchResponse base = branch("branch", "host");
+
+		BranchProvider branchProvider = mockBranchProvider(cmsBranch, base);
+		QueryParameterBranchSelector branchSelector = new QueryParameterBranchSelector(config, branchProvider);
+
+		TestRoutingContext rc = mockRoutingContext("", "");
+		when(rc.queryParam(QueryParameterBranchSelector.CHANNEL_UUID_PARAM)).thenReturn(Arrays.asList("cmsbranch-1"));
+
+		branchSelector.handle(rc);
+		assertThat(rc.await()).as("Routing Context was ended").isTrue();
+		verify(rc, never()).put(Mockito.anyString(), Mockito.any());
+		verify(rc).next();
+	}
 }

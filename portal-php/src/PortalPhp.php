@@ -31,6 +31,18 @@ use Illuminate\Http\File;
 class PortalPhp
 {
     /**
+     * Tag family of the tag, which marks a Mesh branch containing the portal implementation of a CMS branch (the tag
+     * name is the global ID of the CMS branch). Such branches are never selected for requests by host or path.
+     */
+    public const CMS_BRANCH_TAGFAMILY = 'gcmsCmsBranch';
+
+    /**
+     * Infix in the names of the Mesh branches containing the portal implementations of CMS branches
+     * ("[base branch name] cmsbranch [CMS branch global ID]").
+     */
+    public const CMS_BRANCH_NAME_INFIX = ' cmsbranch ';
+
+    /**
      * An instance of the Mesh client
      *
      * @var MeshClient|null
@@ -643,6 +655,10 @@ class PortalPhp
         });
 
         foreach ($branches as $branch) {
+            if ($this->isCmsBranch($branch)) {
+                continue;
+            }
+
             if ($this->config("branches.matchHttpHost", false, true)
                     && mb_strtolower($branch['hostname']) !== mb_strtolower($request->getHttpHost())) {
                 continue;
@@ -711,6 +727,62 @@ class PortalPhp
             $gcmsChannelUuid = $this->getBranchTagNameByTagFamily($branch["tags"], "gcmsChannelUuid");
             if ($gcmsChannelUuid === $uuid) {
                 return $branch['name'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Check whether the Mesh branch contains the portal implementation of a CMS branch.
+     *
+     * @param array $branch Branch from the branches API response
+     * @return bool
+     */
+    public function isCmsBranch(array $branch): bool
+    {
+        return $this->getBranchTagNameByTagFamily($branch['tags'] ?? [], self::CMS_BRANCH_TAGFAMILY) !== null;
+    }
+
+    /**
+     * Find the Mesh branch, which the CMS created for the portal implementation of a CMS branch, based on the given
+     * branch. It is named "[base branch name] cmsbranch [CMS branch global ID]" and tagged with
+     * gcmsCmsBranch:[CMS branch global ID].
+     *
+     * When the branch is not found in the cached branches, the branches are loaded again (the branch may have been
+     * created recently).
+     *
+     * @param string $cmsBranch Global ID of the CMS branch
+     * @param string|null $baseBranchName Name of the base branch, null for the latest branch
+     * @return array|null The branch, or null when it does not exist
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
+     */
+    public function cmsBranchToBranch(string $cmsBranch, ?string $baseBranchName): ?array
+    {
+        $dataProvider = app()->make(DataProvider::class);
+
+        foreach ([false, true] as $bypassCache) {
+            $branches = $dataProvider->retrieveBranches($bypassCache);
+            $baseName = $baseBranchName;
+
+            if ($baseName === null) {
+                foreach ($branches as $branch) {
+                    if (!empty($branch['latest'])) {
+                        $baseName = $branch['name'];
+                        break;
+                    }
+                }
+            }
+
+            if ($baseName === null) {
+                continue;
+            }
+
+            foreach ($branches as $branch) {
+                if (($branch['name'] ?? null) === $baseName . self::CMS_BRANCH_NAME_INFIX . $cmsBranch
+                    && $this->getBranchTagNameByTagFamily($branch['tags'] ?? [], self::CMS_BRANCH_TAGFAMILY) === $cmsBranch) {
+                    return $branch;
+                }
             }
         }
 

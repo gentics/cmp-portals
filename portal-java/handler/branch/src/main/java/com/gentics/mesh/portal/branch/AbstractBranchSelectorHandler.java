@@ -51,9 +51,21 @@ public abstract class AbstractBranchSelectorHandler extends AbstractBaseHandler 
 
 	@Override
 	public void handle(RoutingContext rc) {
-		branchProvider.findBranch(filter(rc))
+		Predicate<? super BranchResponse> filter = filter(rc);
+		// branches containing the portal implementation of a CMS branch are never selected (they share hostname and path prefix with their base branch)
+		branchProvider.findBranch(branch -> !isCmsBranch(branch) && filter.test(branch))
 			.observeOn(RxUtils.scheduler(rc))
 			.subscribe(onSuccess(rc), onError(rc), onComplete(rc));
+	}
+
+	/**
+	 * Check whether the branch contains the portal implementation of a CMS branch (is tagged with {@link BranchProvider#CMS_BRANCH_TAGFAMILY})
+	 * @param branch branch
+	 * @return true for a branch of a CMS branch
+	 */
+	public static boolean isCmsBranch(BranchResponse branch) {
+		return branch.getTags() != null && branch.getTags().stream()
+			.anyMatch(tag -> StringUtils.equals(BranchProvider.CMS_BRANCH_TAGFAMILY, tag.getTagFamily()));
 	}
 
 	/**
