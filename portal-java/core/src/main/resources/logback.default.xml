@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+	<!-- trace_id is printed while a traced request is handled, and left out otherwise. The OpenTelemetry Java agent sets
+	     trace_id also for requests, which are not traced, so it is left out when trace_flags does not have the sampled bit (01) -->
 
 	<statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
 
 	<appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
 		<target>System.err</target>
 		<encoder>
-			<pattern> %d{HH:mm:ss.SSS} [mesh-portal] %-5level [%thread] - %msg%n</pattern>
+			<pattern> %d{HH:mm:ss.SSS} [mesh-portal] %-5level [%thread]%replace( trace_id=%X{trace_id}:%X{trace_flags}){' trace_id=(:|[0-9a-f]*:[0-9a-f][02468ace])$|:([0-9a-f][13579bdf])?$', ''} - %msg%n</pattern>
 		</encoder>
 		<filter class="ch.qos.logback.classic.filter.LevelFilter">
 			<level>ERROR</level>
@@ -17,7 +19,7 @@
 
 	<appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
 		<encoder>
-			<pattern>%d{HH:mm:ss.SSS} [mesh-portal] %-5level [%thread] - %msg%n</pattern>
+			<pattern>%d{HH:mm:ss.SSS} [mesh-portal] %-5level [%thread]%replace( trace_id=%X{trace_id}:%X{trace_flags}){' trace_id=(:|[0-9a-f]*:[0-9a-f][02468ace])$|:([0-9a-f][13579bdf])?$', ''} - %msg%n</pattern>
 		</encoder>
 	</appender>
 
