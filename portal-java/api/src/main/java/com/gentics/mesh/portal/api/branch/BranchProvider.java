@@ -24,6 +24,12 @@ public interface BranchProvider {
 	String CHANNEL_UUID_TAGFAMILY = "gcmsChannelUuid";
 
 	/**
+	 * Tag family of the tag, which marks a branch containing the portal implementation of a CMS branch (the tag name is the global ID of the CMS branch).
+	 * Such branches are never selected by the branch selectors.
+	 */
+	String CMS_BRANCH_TAGFAMILY = "gcmsCmsBranch";
+
+	/**
 	 * Find first branch in the configured Mesh project matching the filter.
 	 *
 	 * @param filter The filter to apply

@@ -86,6 +86,8 @@ extracted into them at runtime:
 * `queryPath`
 * `i18nPath`
 * `static.implementationPath` (default `data/implementation/static`)
+* `branchImplementationsPath` (default `data/implementation/branches`, see
+  <<_portal_implementation_of_a_cms_branch>>)
 * the temporary folder of the JVM (`java.io.tmpdir`), where the package is unpacked first
 
 Folders which do not exist are created, which requires write permission on their parent folder. Otherwise, loading the
@@ -97,7 +99,7 @@ directory of the portal):
 
 [source,dockerfile]
 ----
-RUN mkdir -p data/templates data/queries data/i18n data/implementation/static \
+RUN mkdir -p data/templates data/queries data/i18n data/implementation/static data/implementation/branches \
     && chgrp -R 0 data \
     && chmod -R g=u data
 ----
@@ -128,3 +130,47 @@ The files of the folder `static` are extracted into the separate folder `static.
 under `/static/`. When both contain the same path, the file of the portal implementation is served.
 
 For example, the entry `static/css/style.css` of the package is served as `/static/css/style.css`.
+
+== Portal implementation of a CMS branch
+
+When a page is rendered in a branch of {{%CMS%}}, and the branch contains changed portal implementations, the CMS
+publishes the portal implementations of the branch into a separate {{%Mesh%}} branch, which is named
+`[base branch] cmsbranch [global ID of the CMS branch]` and tagged with `gcmsCmsBranch:[global ID of the CMS branch]`
+(and with `gcmsChannelUuid:cmsbranch-[global ID of the CMS branch]`). The base branch is the {{%Mesh%}} branch of the
+node or channel. The CMS adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the preview requests and
+to the requests for static files, which it forwards to the portal.
+
+For requests with this parameter, the portal
+
+. determines the base branch: the branch selected for the preview request (e.g. with the query parameter
+  `channelUuid`), or the latest branch of the project, when no branch is selected,
+. looks for the {{%Mesh%}} branch with the name and the tag of the CMS branch based on this branch. When there is none
+  (because the CMS branch contains no changed portal implementation, or it was not yet published), the request is
+  handled as if it had no parameter `cmsBranch`,
+. uses this {{%Mesh%}} branch for the request, so the page data, navigation and breadcrumb are also loaded from it,
+. loads the configured portal implementation (`portalImplementation`) from this {{%Mesh%}} branch, and extracts its
+  package into the folder `[branchImplementationsPath]/[uuid of the Mesh branch]`, with the subfolders `templates`,
+  `queries`, `i18n` and `static`. Preview requests check for a changed package each time (the package is only
+  downloaded, when its checksum changed), requests for static files only load it, when it was not loaded before,
+. uses the templates, queries, translations and static files of this folder. Static files, which do not exist in this
+  folder, are served from the folders of the default portal implementation and of the portal (see
+  <<_static_files>>). When the {{%Mesh%}} branch does not contain the portal implementation, the folders of the default
+  portal implementation are used.
+
+[source,yaml]
+----
+branchImplementationsPath: "data/implementation/branches" <1>
+----
+<1> Optional, folder for the portal implementations of CMS branches (environment variable
+`BRANCH_IMPLEMENTATIONS_PATH`). This is the default value.
+
+The {{%Mesh%}} branches of CMS branches are never selected by the branch selectors (query parameter `channelUuid`,
+hostname and path prefix), so they are not used for normal requests.
+
+When the portal implementation of a CMS branch is updated, the same caches are cleared and the same event is published
+as for an update of the default portal implementation (see <<_loading_the_portal_implementation>>).
+
+Limitations:
+
+* The search handler and the forms helper always use the templates of `templatesPath`.
+* The folders of {{%Mesh%}} branches of deleted CMS branches are not removed.
