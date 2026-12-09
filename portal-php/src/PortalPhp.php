@@ -780,7 +780,8 @@ class PortalPhp
 
             foreach ($branches as $branch) {
                 if (($branch['name'] ?? null) === $baseName . self::CMS_BRANCH_NAME_INFIX . $cmsBranch
-                    && $this->getBranchTagNameByTagFamily($branch['tags'] ?? [], self::CMS_BRANCH_TAGFAMILY) === $cmsBranch) {
+                    && $this->getBranchTagNameByTagFamily($branch['tags'] ?? [], self::CMS_BRANCH_TAGFAMILY)
+                        === $cmsBranch) {
                     return $branch;
                 }
             }

@@ -104,7 +104,8 @@ class PortalImplementationBranchTest extends TestCase
         });
 
         $this->meshClient->method('findNodeByUuid')->willReturnCallback(function ($project, $uuid) {
-            return new MeshRequest($this->meshClient, 'GET', 'http://mesh:8080/api/v1/' . $project . '/nodes/' . $uuid, [], null);
+            $url = 'http://mesh:8080/api/v1/' . $project . '/nodes/' . $uuid;
+            return new MeshRequest($this->meshClient, 'GET', $url, [], null);
         });
 
         $this->meshClient->method('send')->willReturnCallback(function (RequestInterface $request, array $options) {
@@ -224,9 +225,15 @@ class PortalImplementationBranchTest extends TestCase
         $this->assertEquals('Other', __('messages.other'));
 
         $branchDir = $this->baseDir . '/state/branches/' . self::MESH_BRANCH['uuid'];
-        $this->assertEquals(realpath($branchDir . '/graphql/loadContent.graphql'), $branchImplementation->resolve('graphql', 'loadContent.graphql'));
+        $this->assertEquals(
+            realpath($branchDir . '/graphql/loadContent.graphql'),
+            $branchImplementation->resolve('graphql', 'loadContent.graphql')
+        );
         $this->assertNull($branchImplementation->resolve('graphql', 'onlydefault.graphql'));
-        $this->assertNull($branchImplementation->resolve('graphql', '../views/branchtest.blade.php'), 'File outside the folder');
+        $this->assertNull(
+            $branchImplementation->resolve('graphql', '../views/branchtest.blade.php'),
+            'File outside the folder'
+        );
         $this->assertStringContainsString('{ branch }', (new GraphqlLoader('loadContent'))->useCache(false)->build());
     }
 

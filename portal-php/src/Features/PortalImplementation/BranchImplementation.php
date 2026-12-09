@@ -10,8 +10,9 @@ use Throwable;
  * Uses the portal implementation of a CMS branch for the current request.
  *
  * The CMS publishes the portal implementation of a CMS branch into a separate Mesh branch. When a request uses this
- * Mesh branch, {@see useBranch()} loads its portal implementation (see {@see PortalImplementationService::syncBranch()})
- * and uses its folders before the folders of the default portal implementation:
+ * Mesh branch, {@see useBranch()} loads its portal implementation
+ * (see {@see PortalImplementationService::syncBranch()}) and uses its folders before the folders of the default
+ * portal implementation:
  * - views: the folder is prepended to the locations of the view finder,
  * - graphql: {@see resolve()} is used by the GraphQL loaders,
  * - lang: the folder is added to the translation loader (its translations override the default ones),
