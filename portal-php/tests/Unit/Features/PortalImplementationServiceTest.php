@@ -240,6 +240,36 @@ class PortalImplementationServiceTest extends TestCase
     }
 
     /**
+     * Test that a state folder, which is not writable, fails the synchronization with an error naming the folder,
+     * keeps the local files and creates no file in the system's temporary directory.
+     */
+    public function testStateFolderNotWritable()
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('Folders are always writable for root');
+        }
+
+        $this->write('views/local.blade.php', 'local');
+        $this->setPackage('checksum1', ['views/page.blade.php' => 'page']);
+        $stateDir = $this->baseDir . '/state';
+        mkdir($stateDir, 0777, true);
+        chmod($stateDir, 0555);
+        $tempFiles = glob(sys_get_temp_dir() . '/package-*');
+
+        try {
+            $this->service->sync();
+            $this->fail('Synchronization must fail');
+        } catch (PortalPhpException $e) {
+            $this->assertEquals(sprintf('The folder %s is not writable', $stateDir), $e->getMessage());
+        } finally {
+            chmod($stateDir, 0755);
+        }
+
+        $this->assertContent('views/local.blade.php', 'local');
+        $this->assertEquals($tempFiles, glob(sys_get_temp_dir() . '/package-*'), 'No temporary file left');
+    }
+
+    /**
      * Test that nothing is loaded, when no portal implementation is configured.
      */
     public function testDisabled()

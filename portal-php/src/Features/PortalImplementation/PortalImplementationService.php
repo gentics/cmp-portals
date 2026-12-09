@@ -327,6 +327,11 @@ GRAPHQL;
             mkdir($stateDir, 0777, true);
         }
 
+        // tempnam() would fall back to the system's temporary directory (with a notice) and leave the file there
+        if (!is_writable($stateDir)) {
+            throw new PortalPhpException(sprintf('The folder %s is not writable', $stateDir));
+        }
+
         $zipFile = tempnam($stateDir, 'package-');
 
         try {

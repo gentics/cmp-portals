@@ -91,7 +91,7 @@ The user running the container needs write permission on the following folders, 
 * `lang`
 * `public/static`
 
-Folders which do not exist are created, which requires write permission on their parent folder. Otherwise, the synchronization fails (e.g. with `mkdir(): Permission denied`) and the local files are used.
+Folders which do not exist are created, which requires write permission on their parent folder. Otherwise, the synchronization fails (e.g. with `mkdir(): Permission denied` or `The folder /portal/storage/app/portal-implementation is not writable`) and the local files are used.
 
 On OpenShift, containers run with an arbitrary user ID, which is a member of the group `root` (0). So the folders must be writable for this group, e.g. in the Dockerfile of the portal (before switching to the user of the portal):
 
@@ -101,6 +101,16 @@ RUN mkdir -p /portal/storage/app/portal-implementation \
     && chgrp -R 0 /portal/storage /portal/resources /portal/lang /portal/public/static \
     && chmod -R g=u /portal/storage /portal/resources /portal/lang /portal/public/static
 ```
+
+This only works for users which are members of the group `root` (0). When the container runs with a fixed user which is not a member of this group (e.g. a user `portal` created in the Dockerfile), the folders must be owned by this user instead, e.g.:
+
+```dockerfile
+RUN mkdir -p /portal/storage/app/portal-implementation \
+        /portal/resources/views /portal/resources/graphql /portal/lang /portal/public/static \
+    && chown -R portal /portal/storage /portal/resources /portal/lang /portal/public/static
+```
+
+Alternatively, add the user to the group `root` (0) and use the example above.
 
 NOTE: Translations and compiled Blade views are PHP files. When OPcache is configured with `opcache.validate_timestamps=0`, changes of these files are only used after the web server was restarted, so `opcache.validate_timestamps` must be enabled (which is the default).
 
