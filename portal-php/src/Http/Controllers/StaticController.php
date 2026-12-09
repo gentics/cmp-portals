@@ -5,6 +5,7 @@ namespace Gentics\PortalPhp\Http\Controllers;
 use Gentics\PortalPhp\Features\HttpCache\AppCache;
 use Gentics\PortalPhp\Features\PortalImplementation\BranchImplementation;
 use Gentics\PortalPhp\Features\PortalImplementation\PortalImplementationExtractor;
+use Symfony\Component\Mime\MimeTypes;
 
 /*
  * @group Public API
@@ -46,7 +47,16 @@ class StaticController extends ContentController
 
         abort_if($file === null, 404);
 
-        return response()->file($file, ['Cache-Control' => 'private, no-cache']);
+        $headers = ['Cache-Control' => 'private, no-cache'];
+
+        // The content type is determined by the file extension (like the web server does for public/static), because
+        // guessing it from the content returns text/plain for CSS and JavaScript files
+        $contentType = MimeTypes::getDefault()->getMimeTypes(pathinfo($file, PATHINFO_EXTENSION))[0] ?? null;
+        if ($contentType !== null) {
+            $headers['Content-Type'] = $contentType;
+        }
+
+        return response()->file($file, $headers);
     }
 
     /**

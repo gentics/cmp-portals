@@ -305,6 +305,37 @@ class PortalImplementationBranchTest extends TestCase
     }
 
     /**
+     * Test that the static files of the portal implementation of the CMS branch and of public/static are served with
+     * the content type of their file extension (like the web server does), not with the type guessed from the content.
+     */
+    public function testStaticFilesContentType()
+    {
+        $this->write('public/static/onlydefault.css', 'body { color: blue; }');
+        $this->setPackage('checksum1', [
+            'static/a.css' => 'body { color: red; }',
+            'static/a.js' => 'console.log("branch");',
+            'static/a.svg' => '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        ]);
+
+        $expected = [
+            '/static/a.css' => 'text/css',
+            '/static/a.js' => 'text/javascript',
+            '/static/a.svg' => 'image/svg+xml',
+            '/static/onlydefault.css' => 'text/css',
+        ];
+
+        foreach ($expected as $path => $contentType) {
+            $response = $this->get($path . '?cmsBranch=' . self::CMS_BRANCH);
+            $response->assertOk();
+            $this->assertEquals(
+                $contentType,
+                trim(explode(';', $response->headers->get('Content-Type'))[0]),
+                'Content type of ' . $path
+            );
+        }
+    }
+
+    /**
      * Assert that the request fails with 404.
      *
      * @param string $uri
