@@ -182,6 +182,48 @@ class PortalImplementationBranchCleanupTest extends TestCase
     }
 
     /**
+     * Test that the scheduled synchronization deletes the folders of CMS branches without portal implementation.
+     */
+    public function testScheduled()
+    {
+        $this->nodes = [$this->node('uuid1', self::EXISTING)];
+
+        $this->assertEquals(0, Artisan::call('schedule:run'));
+
+        $this->assertDirectoryExists($this->branchesDir . '/' . self::EXISTING);
+        $this->assertDirectoryDoesNotExist($this->branchesDir . '/' . self::REMOVED);
+    }
+
+    /**
+     * Test that the scheduled synchronization logs an error, when the cleanup fails after the default portal
+     * implementation was synchronized, without reporting the synchronization as failed.
+     */
+    public function testScheduledError()
+    {
+        $service = $this->getMockBuilder(PortalImplementationService::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['isEnabled', 'getKeyword', 'sync', 'cleanupBranches'])
+            ->getMock();
+        $service->method('isEnabled')->willReturn(true);
+        $service->method('getKeyword')->willReturn('my-impl');
+        $service->expects($this->once())->method('sync')->willReturn(PortalImplementationService::STATUS_UNCHANGED);
+        $service->expects($this->once())->method('cleanupBranches')
+            ->willThrowException(new \RuntimeException('Mesh unavailable'));
+        $this->app->instance(PortalImplementationService::class, $service);
+        Log::spy();
+
+        Artisan::call('schedule:run');
+
+        Log::shouldHaveReceived('error')->withArgs(function ($message) {
+            return str_contains($message, 'Could not delete the portal implementations of removed CMS branches')
+                && str_contains($message, 'Mesh unavailable');
+        })->once();
+        Log::shouldNotHaveReceived('error', [\Mockery::on(function ($message) {
+            return str_contains($message, 'Could not load portal implementation');
+        })]);
+    }
+
+    /**
      * Create the folder of a CMS branch with a view.
      *
      * @param string $cmsBranch
