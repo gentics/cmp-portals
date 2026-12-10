@@ -9,10 +9,10 @@ use Throwable;
 /**
  * Uses the portal implementation of a CMS branch for the current request.
  *
- * The CMS publishes the portal implementation of a CMS branch into a separate Mesh branch. When a request uses this
- * Mesh branch, {@see useBranch()} loads its portal implementation
- * (see {@see PortalImplementationService::syncBranch()}) and uses its folders before the folders of the default
- * portal implementation:
+ * The CMS publishes the portal implementation of a CMS branch as an additional node with the global ID of the CMS
+ * branch in the field "branch". For requests with the query parameter cmsBranch, {@see useBranch()} loads this
+ * portal implementation (see {@see PortalImplementationService::syncBranch()}) and uses its folders before the
+ * folders of the default portal implementation:
  * - views: the folder is prepended to the locations of the view finder,
  * - graphql: {@see resolve()} is used by the GraphQL loaders,
  * - lang: the folder is added to the translation loader (its translations override the default ones),
@@ -40,23 +40,23 @@ class BranchImplementation
     }
 
     /**
-     * Load the portal implementation of the given Mesh branch and use it for the current request. When it cannot be
+     * Load the portal implementation of the given CMS branch and use it for the current request. When it cannot be
      * loaded, an error is logged and the default portal implementation is used.
      *
-     * @param array $branch Mesh branch (with name and uuid)
+     * @param string $cmsBranch Global ID of the CMS branch
      * @param bool $force true to always check for changes (preview), false to only load the portal implementation,
      *      when it was not loaded before (static files)
      * @return bool true when the portal implementation of the branch is used
      */
-    public function useBranch(array $branch, bool $force): bool
+    public function useBranch(string $cmsBranch, bool $force): bool
     {
         try {
-            $paths = $this->service->syncBranch($branch, $force);
+            $paths = $this->service->syncBranch($cmsBranch, $force);
         } catch (Throwable $e) {
             Log::error(sprintf(
-                'Could not load portal implementation %s from branch %s, using the default portal implementation: %s',
+                'Could not load portal implementation %s of CMS branch %s, using the default portal implementation: %s',
                 $this->service->getKeyword(),
-                $branch['name'] ?? '',
+                $cmsBranch,
                 $e->getMessage()
             ));
             return false;

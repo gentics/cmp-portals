@@ -21,27 +21,18 @@ import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
 
-import com.gentics.mesh.core.rest.branch.BranchCreateRequest;
-import com.gentics.mesh.core.rest.branch.BranchResponse;
 import com.gentics.mesh.core.rest.node.NodeCreateRequest;
 import com.gentics.mesh.core.rest.node.NodeResponse;
-import com.gentics.mesh.core.rest.node.NodeUpdateRequest;
 import com.gentics.mesh.core.rest.node.field.impl.StringFieldImpl;
 import com.gentics.mesh.core.rest.schema.impl.BinaryFieldSchemaImpl;
 import com.gentics.mesh.core.rest.schema.impl.SchemaCreateRequest;
 import com.gentics.mesh.core.rest.schema.impl.SchemaReferenceImpl;
 import com.gentics.mesh.core.rest.schema.impl.StringFieldSchemaImpl;
-import com.gentics.mesh.core.rest.tag.TagFamilyCreateRequest;
-import com.gentics.mesh.core.rest.tag.TagListUpdateRequest;
-import com.gentics.mesh.core.rest.tag.TagReference;
 import com.gentics.mesh.importer.helper.ImportUtils;
-import com.gentics.mesh.parameter.VersioningParameters;
-import com.gentics.mesh.parameter.client.VersioningParametersImpl;
 import com.gentics.mesh.portal.DefaultPortalConfig;
 import com.gentics.mesh.portal.PortalTestSetting;
 import com.gentics.mesh.portal.ResponseWithBody;
 import com.gentics.mesh.portal.TestData;
-import com.gentics.mesh.portal.api.branch.BranchProvider;
 import com.gentics.mesh.portal.config.PortalConfig;
 import com.gentics.mesh.portal.implementation.CmsBranchImplementationHandler;
 import com.gentics.mesh.portal.tests.AbstractEndToEndTest;
@@ -52,8 +43,9 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.reactivex.core.http.HttpClientRequest;
 
 /**
- * Test using the portal implementation of a CMS branch, which the CMS publishes into a separate Mesh branch, for preview
- * requests and static files with the query parameter {@value CmsBranchImplementationHandler#CMS_BRANCH_PARAMETER}.
+ * Test using the portal implementation of a CMS branch, which the CMS publishes as additional node with the global ID
+ * of the CMS branch in the field "branch", for preview requests and static files with the query parameter
+ * {@value CmsBranchImplementationHandler#CMS_BRANCH_PARAMETER}.
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @PortalTestSetting(meshImage = "docker.gentics.com/gentics/mesh-hsqldb", defaultLanguage = "de", testData = TestData.REF, configProvider = PortalImplementationBranchTest.Config.class)
@@ -84,9 +76,7 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 
 	private static String project;
 
-	private static NodeResponse implementation;
-
-	private static BranchResponse cmsMeshBranch;
+	private static NodeResponse branchImplementation;
 
 	/**
 	 * Portal configuration using the portal implementation {@link #KEYWORD} and separate directories.
@@ -107,8 +97,7 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 	}
 
 	/**
-	 * Create the implementation in the default branch, the Mesh branch of the CMS branch (like the CMS does it), a
-	 * different implementation and a renamed folder in the Mesh branch of the CMS branch.
+	 * Create the default implementation and a different implementation for the CMS branch (like the CMS does it).
 	 */
 	@BeforeClass
 	public static void setupImplementations() throws Exception {
@@ -125,74 +114,50 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 		schema.setContainer(false);
 		schema.addField(new StringFieldSchemaImpl().setName("keyword"));
 		schema.addField(new StringFieldSchemaImpl().setName("name"));
+		schema.addField(new StringFieldSchemaImpl().setName("branch"));
 		schema.addField(new BinaryFieldSchemaImpl().setName("package"));
 		ImportUtils.createSchemas(client, List.of(schema), project).blockingAwait();
 
-		// implementation in the default branch
-		implementation = createImplementation(zip(
+		// default implementation
+		createImplementation(zip(
 			"templates/branchtest.hbs", "default" + TEMPLATE,
 			"i18n/portal_de.yml", "greeting: Hallo",
 			"static/impl.css", "default css",
-			"static/onlydefault.css", "default only"));
+			"static/onlydefault.css", "default only"), "");
 		waitFor(() -> Files.isRegularFile(BASE_DIR.resolve("templates/branchtest.hbs")), "Default implementation extracted");
 
-		// Mesh branch of the CMS branch, like created by the CMS
-		BranchResponse base = client.findBranches(project).blockingGet().getData().stream()
-			.filter(branch -> Boolean.TRUE.equals(branch.getLatest())).findFirst().orElseThrow();
-		BranchCreateRequest create = new BranchCreateRequest();
-		create.setName(base.getName() + CmsBranchImplementationHandler.CMS_BRANCH_NAME_INFIX + CMS_BRANCH);
-		create.setLatest(false);
-		cmsMeshBranch = client.createBranch(project, create).blockingGet();
-		String branchUuid = cmsMeshBranch.getUuid();
-		waitFor(() -> Boolean.TRUE.equals(client.findBranchByUuid(project, branchUuid).blockingGet().getMigrated()), "Branch migrated");
-
-		client.createTagFamily(project, new TagFamilyCreateRequest().setName(BranchProvider.CMS_BRANCH_TAGFAMILY)).blockingGet();
-		client.updateTagsForBranch(project, branchUuid, new TagListUpdateRequest()
-			.setTags(List.of(new TagReference().setName(CMS_BRANCH).setTagFamily(BranchProvider.CMS_BRANCH_TAGFAMILY)))).blockingGet();
-
-		// different implementation in the Mesh branch of the CMS branch
-		updatePackage(implementation, zip(
+		// implementation of the CMS branch
+		branchImplementation = createImplementation(zip(
 			"templates/branchtest.hbs", "branch" + TEMPLATE,
 			"queries/loadByPath.graphql", BRANCH_QUERY,
 			"i18n/portal_de.yml", "greeting: Hallo Zweig",
-			"static/impl.css", "branch css"), cmsMeshBranch.getName());
-
-		// rename the folder of the page in the Mesh branch of the CMS branch
-		VersioningParameters inBranch = new VersioningParametersImpl().setBranch(cmsMeshBranch.getName());
-		NodeResponse page = client.webroot(project, PAGE_PATH, inBranch).blockingGet().getNodeResponse();
-		NodeResponse folder = client.findNodeByUuid(project, page.getParentNode().getUuid(), inBranch).blockingGet();
-		String displayField = client.findSchemaByUuid(folder.getSchema().getUuid()).blockingGet().getDisplayField();
-		NodeUpdateRequest update = new NodeUpdateRequest().setLanguage(folder.getLanguage()).setVersion(folder.getVersion());
-		update.getFields().put(displayField, new StringFieldImpl().setString("Branch Products"));
-		client.updateNode(project, folder.getUuid(), update, inBranch).blockingGet();
-		client.publishNode(project, folder.getUuid(), inBranch).blockingGet();
+			"static/impl.css", "branch css"), CMS_BRANCH);
 	}
 
 	/**
-	 * Test that a preview with the CMS branch renders the template, translation and query of the implementation in the
-	 * Mesh branch of the CMS branch, and its content.
+	 * Test that a preview with the CMS branch renders the template, translation and query of the implementation of the
+	 * CMS branch.
 	 */
 	@Test
 	public void test1PreviewInBranch() throws Exception {
 		String body = waitForPreview(CMS_BRANCH, content -> content.startsWith("branch"));
 
-		assertThat(body).as("Preview in branch").startsWith("branch Hallo Zweig|").contains("[Branch Products]");
+		assertThat(body).as("Preview in branch").startsWith("branch Hallo Zweig|").containsPattern("\\[[^\\]]+\\]");
 
-		Path branchDir = BASE_DIR.resolve("branches").resolve(cmsMeshBranch.getUuid());
+		Path branchDir = BASE_DIR.resolve("branches").resolve(CMS_BRANCH);
 		assertThat(branchDir.resolve("templates/branchtest.hbs")).as("Extracted template").hasContent("branch" + TEMPLATE);
 		assertThat(BASE_DIR.resolve("templates/branchtest.hbs")).as("Default template").hasContent("default" + TEMPLATE);
 	}
 
 	/**
-	 * Test that a preview without CMS branch, or with a CMS branch without Mesh branch, uses the default implementation
-	 * and content.
+	 * Test that a preview without CMS branch, or with a CMS branch without implementation, uses the default implementation.
 	 */
 	@Test
 	public void test2PreviewWithoutBranch() throws Exception {
 		for (String cmsBranch : new String[] { null, "unknown" }) {
 			String body = preview(cmsBranch);
 
-			assertThat(body).as("Preview with CMS branch " + cmsBranch).startsWith("default Hallo|").doesNotContain("Branch Products");
+			assertThat(body).as("Preview with CMS branch " + cmsBranch).startsWith("default Hallo|").contains("[]");
 		}
 	}
 
@@ -212,18 +177,34 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 	}
 
 	/**
-	 * Test that a changed implementation in the Mesh branch of the CMS branch is used by the next preview.
+	 * Test that a changed implementation of the CMS branch is used by the next preview.
 	 */
 	@Test
 	public void test4ChangedImplementation() throws Exception {
-		updatePackage(implementation, zip(
+		updatePackage(branchImplementation, zip(
 			"templates/branchtest.hbs", "changed" + TEMPLATE,
-			"i18n/portal_de.yml", "greeting: Hallo neu"), cmsMeshBranch.getName());
+			"i18n/portal_de.yml", "greeting: Hallo neu"));
 
 		String body = waitForPreview(CMS_BRANCH, content -> content.startsWith("changed"));
 
-		assertThat(body).as("Preview in branch").startsWith("changed Hallo neu|").contains("[]").doesNotContain("Branch Products");
+		assertThat(body).as("Preview in branch").startsWith("changed Hallo neu|").contains("[]");
 		assertThat(preview(null)).as("Preview without branch").startsWith("default Hallo|");
+	}
+
+	/**
+	 * Test that the folder of the CMS branch is deleted, after the implementation of the CMS branch was deleted in Mesh,
+	 * and that the default implementation is used for the CMS branch afterwards.
+	 */
+	@Test
+	public void test5DeletedImplementation() throws Exception {
+		Path branchDir = BASE_DIR.resolve("branches").resolve(CMS_BRANCH);
+		assertThat(branchDir).as("Folder of the CMS branch before deletion").isDirectory();
+
+		portal.meshServer().client().deleteNode(project, branchImplementation.getUuid()).blockingAwait();
+
+		waitFor(() -> !Files.exists(branchDir), "Folder of the CMS branch deleted");
+		assertThat(preview(CMS_BRANCH)).as("Preview in branch after deletion").startsWith("default Hallo|");
+		assertThat(BASE_DIR.resolve("templates/branchtest.hbs")).as("Default template").hasContent("default" + TEMPLATE);
 	}
 
 	/**
@@ -259,8 +240,7 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 	}
 
 	/**
-	 * Repeat the preview, until the body matches (the portal processes the Mesh events for the new branch and tag
-	 * asynchronously).
+	 * Repeat the preview, until the body matches (the implementation may not yet be published completely).
 	 */
 	private String waitForPreview(String cmsBranch, Predicate<String> expected) throws Exception {
 		long end = System.currentTimeMillis() + TIMEOUT_MS;
@@ -281,7 +261,10 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 		assertThat(response.getBody()).as("Body of " + uri).isEqualTo(expected);
 	}
 
-	private static NodeResponse createImplementation(byte[] zip) {
+	/**
+	 * Create an implementation node with the given package and value of the field "branch".
+	 */
+	private static NodeResponse createImplementation(byte[] zip, String cmsBranch) {
 		MeshRestClient client = portal.meshServer().client();
 		String rootUuid = client.findProjectByName(project).blockingGet().getRootNode().getUuid();
 		NodeCreateRequest request = new NodeCreateRequest();
@@ -290,29 +273,24 @@ public class PortalImplementationBranchTest extends AbstractEndToEndTest {
 		request.setSchema(new SchemaReferenceImpl().setName(TestData.REF.schemaPrefix() + "_implementation"));
 		request.setLanguage("en");
 		request.getFields().put("keyword", new StringFieldImpl().setString(KEYWORD));
-		request.getFields().put("name", new StringFieldImpl().setString("Implementation " + KEYWORD));
+		request.getFields().put("name", new StringFieldImpl().setString("Implementation " + KEYWORD + " " + cmsBranch));
+		request.getFields().put("branch", new StringFieldImpl().setString(cmsBranch));
 
 		NodeResponse node = client.createNode(project, request).blockingGet();
 
-		return updatePackage(node, zip, null);
+		return updatePackage(node, zip);
 	}
 
 	/**
-	 * Upload a new package to the node and publish it in the given branch (null for the default branch).
+	 * Upload a new package to the node and publish it.
 	 */
-	private static NodeResponse updatePackage(NodeResponse node, byte[] zip, String branch) {
+	private static NodeResponse updatePackage(NodeResponse node, byte[] zip) {
 		MeshRestClient client = portal.meshServer().client();
-		VersioningParametersImpl parameters = new VersioningParametersImpl();
-
-		if (branch != null) {
-			parameters.setBranch(branch);
-		}
-
-		NodeResponse current = client.findNodeByUuid(project, node.getUuid(), parameters).blockingGet();
+		NodeResponse current = client.findNodeByUuid(project, node.getUuid()).blockingGet();
 		NodeResponse updated = client.updateNodeBinaryField(project, node.getUuid(), "en", current.getVersion(), "package",
-			new ByteArrayInputStream(zip), zip.length, "implementation.zip", "application/zip", false, parameters).blockingGet();
+			new ByteArrayInputStream(zip), zip.length, "implementation.zip", "application/zip", false).blockingGet();
 
-		client.publishNode(project, node.getUuid(), parameters).blockingGet();
+		client.publishNode(project, node.getUuid()).blockingGet();
 
 		return updated;
 	}

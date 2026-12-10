@@ -7,6 +7,7 @@ use Gentics\PortalPhp\Features\ErrorHandler\Exceptions\PortalPhpException;
 use Gentics\PortalPhp\PortalPhp;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -15,17 +16,22 @@ use Illuminate\Support\Facades\Log;
  *
  * The portal implementation is a published node of the schema portal.schemas.implementation, which is a direct child
  * of the root node of the configured Mesh project (default branch), and has the configured keyword in its field
- * "keyword". Its binary field "package" contains a zip file, which is extracted by the
+ * "keyword" and an empty field "branch". Its binary field "package" contains a zip file, which is extracted by the
  * {@see PortalImplementationExtractor}. The package is only extracted again, when its checksum changed.
  *
- * The portal implementation of a CMS branch is published by the CMS into a separate Mesh branch. It is loaded by
- * {@see syncBranch()} (with the same keyword) from that Mesh branch into a separate folder per Mesh branch below the
- * folder {@see BRANCHES_DIR} of the state folder.
+ * The CMS publishes the portal implementation of a CMS branch as an additional node with the same keyword, which has
+ * the global ID of the CMS branch in its field "branch". It is loaded by {@see syncBranch()} into a separate folder
+ * per CMS branch below the folder {@see BRANCHES_DIR} of the state folder. {@see cleanupBranches()} deletes the
+ * folders of CMS branches, which have no portal implementation in Mesh anymore.
  */
 class PortalImplementationService
 {
     public const FIELD_KEYWORD = 'keyword';
     public const FIELD_PACKAGE = 'package';
+    public const FIELD_BRANCH = 'branch';
+
+    /** Allowed global IDs of CMS branches (they are used as folder names) */
+    public const CMS_BRANCH_PATTERN = '/^[0-9A-Za-z][0-9A-Za-z.-]*$/D';
 
     public const DEFAULT_SCHEMA = 'portalphp_implementation';
 
@@ -50,7 +56,8 @@ class PortalImplementationService
     protected const SCHEMA_PLACEHOLDER = '%implementationSchema%';
 
     /**
-     * GraphQL query loading the children of the root node with the implementation schema and the given keyword.
+     * GraphQL query loading the children of the root node with the implementation schema and the given keyword (the
+     * portal implementation and its versions in CMS branches).
      * The schema filter takes an enum value and the fragment a type name, so the schema name can not be a variable.
      */
     public const IMPLEMENTATION_QUERY = <<<'GRAPHQL'
@@ -63,7 +70,7 @@ query ($keyword: String) {
       elements {
         uuid
         language
-        fields { ... on %implementationSchema% { package { binaryUuid fileName sha512sum } } }
+        fields { ... on %implementationSchema% { branch package { binaryUuid fileName sha512sum } } }
       }
     }
   }
@@ -174,7 +181,8 @@ GRAPHQL;
      */
     protected function doSync(): string
     {
-        $status = $this->load(null, $this->targets, $this->stateDir);
+        $node = $this->select($this->findImplementations(), null);
+        $status = $this->load($node, null, $this->targets, $this->stateDir);
 
         if ($status === self::STATUS_UPDATED) {
             $this->clearCaches();
@@ -185,14 +193,25 @@ GRAPHQL;
     }
 
     /**
-     * Get the target paths of the package folders for the portal implementation of the Mesh branch with the given UUID.
+     * Check whether the given string is a valid global ID of a CMS branch (see {@see CMS_BRANCH_PATTERN}).
      *
-     * @param string $branchUuid
+     * @param string|null $cmsBranch
+     * @return bool
+     */
+    public static function isValidCmsBranch(?string $cmsBranch): bool
+    {
+        return $cmsBranch !== null && preg_match(self::CMS_BRANCH_PATTERN, $cmsBranch) === 1;
+    }
+
+    /**
+     * Get the target paths of the package folders for the portal implementation of the CMS branch.
+     *
+     * @param string $cmsBranch Global ID of the CMS branch
      * @return array Map of package folder names to the target paths
      */
-    public function getBranchTargets(string $branchUuid): array
+    public function getBranchTargets(string $cmsBranch): array
     {
-        $dir = $this->getBranchDir($branchUuid);
+        $dir = $this->getBranchDir($cmsBranch);
         $targets = [];
 
         foreach (array_keys($this->targets) as $folder) {
@@ -203,39 +222,39 @@ GRAPHQL;
     }
 
     /**
-     * Load the portal implementation from the given Mesh branch and extract its package into the folders for this
-     * branch (see {@see getBranchTargets()}), if it changed since the last synchronization of the branch.
+     * Load the portal implementation of the given CMS branch from Mesh and extract its package into the folders for
+     * this CMS branch (see {@see getBranchTargets()}), if it changed since the last synchronization of the CMS branch.
      *
-     * @param array $branch Mesh branch (with name and uuid)
-     * @param bool $force true to always check for changes, false to only check, when the branch was not synchronized
-     *      before
+     * @param string $cmsBranch Global ID of the CMS branch
+     * @param bool $force true to always check for changes, false to only check, when the CMS branch was not
+     *      synchronized before
      * @return array|null Map of package folder names to the target paths, or null, when no portal implementation is
-     *      configured, or the branch does not contain the portal implementation
+     *      configured, the global ID is invalid, or there is no portal implementation for the CMS branch
      * @throws \Throwable When the portal implementation could not be loaded or extracted
      */
-    public function syncBranch(array $branch, bool $force = true): ?array
+    public function syncBranch(string $cmsBranch, bool $force = true): ?array
     {
-        if (!$this->isEnabled()) {
+        if (!$this->isEnabled() || !self::isValidCmsBranch($cmsBranch)) {
             return null;
         }
 
-        $uuid = $branch['uuid'];
-        $dir = $this->getBranchDir($uuid);
-        $targets = $this->getBranchTargets($uuid);
+        $dir = $this->getBranchDir($cmsBranch);
+        $targets = $this->getBranchTargets($cmsBranch);
 
         if ($force || empty($this->readState($dir))) {
-            Cache::lock(self::LOCK_NAME . '-' . $uuid, self::LOCK_SECONDS)->block(
+            Cache::lock(self::LOCK_NAME . '-' . $cmsBranch, self::LOCK_SECONDS)->block(
                 self::LOCK_SECONDS,
-                function () use ($branch, $dir, $targets) {
-                    $status = $this->load($branch['name'], $targets, $dir);
+                function () use ($cmsBranch, $dir, $targets) {
+                    $node = $this->select($this->findImplementations(), $cmsBranch);
+                    $status = $this->load($node, $cmsBranch, $targets, $dir);
 
                     if ($status === self::STATUS_NOT_FOUND) {
                         $this->writeState(['status' => self::STATUS_NOT_FOUND], $dir);
                     } elseif ($status === self::STATUS_UPDATED) {
                         Log::info(sprintf(
-                            'Portal implementation %s in branch %s was updated',
+                            'Portal implementation %s of CMS branch %s was updated',
                             $this->getKeyword(),
-                            $branch['name']
+                            $cmsBranch
                         ));
                     }
                 }
@@ -246,36 +265,87 @@ GRAPHQL;
     }
 
     /**
-     * Get the folder for the portal implementation of the Mesh branch with the given UUID.
+     * Delete the folders of CMS branches, which have no portal implementation in Mesh. Only folders, which have a
+     * valid global ID as name (see {@see CMS_BRANCH_PATTERN}), are deleted. Each folder is deleted with the lock of
+     * {@see syncBranch()}.
      *
-     * @param string $branchUuid
-     * @return string
+     * @return array Global IDs of the CMS branches, whose folders were deleted
+     * @throws \Throwable When the portal implementations could not be loaded (then nothing is deleted)
      */
-    protected function getBranchDir(string $branchUuid): string
+    public function cleanupBranches(): array
     {
-        return $this->stateDir . '/' . self::BRANCHES_DIR . '/' . basename($branchUuid);
+        $root = $this->stateDir . '/' . self::BRANCHES_DIR;
+
+        if (!$this->isEnabled() || !is_dir($root)) {
+            return [];
+        }
+
+        $existing = [];
+        foreach ($this->findImplementations() as $node) {
+            $cmsBranch = $this->branchOf($node);
+            if ($cmsBranch !== '') {
+                $existing[$cmsBranch] = true;
+            }
+        }
+
+        $files = new Filesystem();
+        $deleted = [];
+
+        foreach ($files->directories($root) as $dir) {
+            $cmsBranch = basename($dir);
+
+            if (!self::isValidCmsBranch($cmsBranch) || isset($existing[$cmsBranch])) {
+                continue;
+            }
+
+            Cache::lock(self::LOCK_NAME . '-' . $cmsBranch, self::LOCK_SECONDS)->block(
+                self::LOCK_SECONDS,
+                function () use ($files, $dir) {
+                    $files->deleteDirectory($dir);
+                }
+            );
+
+            Log::info(sprintf(
+                'Deleted portal implementation of CMS branch %s, which no longer exists in Mesh',
+                $cmsBranch
+            ));
+            $deleted[] = $cmsBranch;
+        }
+
+        return $deleted;
     }
 
     /**
-     * Load the portal implementation from Mesh and extract its package into the targets, if its checksum differs from
-     * the checksum in the state of the state folder.
+     * Get the folder for the portal implementation of the CMS branch.
      *
-     * @param string|null $branchName Name of the Mesh branch, null for the default branch
+     * @param string $cmsBranch Global ID of the CMS branch
+     * @return string
+     */
+    protected function getBranchDir(string $cmsBranch): string
+    {
+        return $this->stateDir . '/' . self::BRANCHES_DIR . '/' . basename($cmsBranch);
+    }
+
+    /**
+     * Extract the package of the given portal implementation into the targets, if its checksum differs from the
+     * checksum in the state of the state folder.
+     *
+     * @param array|null $node Portal implementation as returned by {@see IMPLEMENTATION_QUERY}
+     * @param string|null $cmsBranch Global ID of the CMS branch, null for the default portal implementation
      * @param array $targets Map of package folder names to the target paths
      * @param string $stateDir Folder for the state, the temporary files and the backups of the static folder
      * @return string STATUS_NOT_FOUND, STATUS_UNCHANGED or STATUS_UPDATED
      * @throws \Throwable
      */
-    protected function load(?string $branchName, array $targets, string $stateDir): string
+    protected function load(?array $node, ?string $cmsBranch, array $targets, string $stateDir): string
     {
         $keyword = $this->getKeyword();
         $project = $this->portalPhp->config('projectName');
         $client = $this->portalPhp->getAdminMeshClient();
-        $location = $branchName === null
+        $location = $cmsBranch === null
             ? sprintf('Mesh project %s', $project)
-            : sprintf('branch %s of Mesh project %s', $branchName, $project);
-        $fallback = $branchName === null ? 'using local files' : 'using the default portal implementation';
-        $node = $this->findImplementation($client, $project, $keyword, $branchName);
+            : sprintf('Mesh project %s for CMS branch %s', $project, $cmsBranch);
+        $fallback = $cmsBranch === null ? 'using local files' : 'using the default portal implementation';
 
         if ($node === null) {
             $message = sprintf(
@@ -286,7 +356,7 @@ GRAPHQL;
                 $fallback
             );
 
-            if ($branchName === null) {
+            if ($cmsBranch === null) {
                 Log::warning($message);
             } else {
                 Log::debug($message);
@@ -335,7 +405,7 @@ GRAPHQL;
         $zipFile = tempnam($stateDir, 'package-');
 
         try {
-            $this->downloadPackage($client, $project, $uuid, $node['language'] ?? null, $zipFile, $branchName);
+            $this->downloadPackage($client, $project, $uuid, $node['language'] ?? null, $zipFile);
             $this->extractor->extract($zipFile, $targets, $stateDir);
         } finally {
             @unlink($zipFile);
@@ -347,44 +417,20 @@ GRAPHQL;
     }
 
     /**
-     * Get the query parameters for the published version in the given branch.
+     * Find the published implementation nodes with the configured keyword among the children of the project root node
+     * (default branch), using a GraphQL query filtering by schema name and keyword.
      *
-     * @param string|null $branchName Name of the Mesh branch, null for the default branch
-     * @return array
-     */
-    protected function versionParameters(?string $branchName): array
-    {
-        $parameters = ['version' => 'published'];
-
-        if ($branchName !== null) {
-            $parameters['branch'] = $branchName;
-        }
-
-        return $parameters;
-    }
-
-    /**
-     * Find the published implementation node with the given keyword among the children of the project root node,
-     * using a GraphQL query filtering by schema name and keyword.
-     *
-     * @param MeshClient $client
-     * @param string $project
-     * @param string $keyword
-     * @param string|null $branchName Name of the Mesh branch, null for the default branch
-     * @return array|null The node as returned by {@see IMPLEMENTATION_QUERY}
+     * @return array The nodes as returned by {@see IMPLEMENTATION_QUERY}
      * @throws PortalPhpException When the query returned errors
      */
-    protected function findImplementation(
-        MeshClient $client,
-        string $project,
-        string $keyword,
-        ?string $branchName = null
-    ): ?array {
+    protected function findImplementations(): array
+    {
+        $keyword = $this->getKeyword();
         $query = str_replace(self::SCHEMA_PLACEHOLDER, $this->getSchema(), self::IMPLEMENTATION_QUERY);
-        $response = $client->graphQL(
-            $project,
+        $response = $this->portalPhp->getAdminMeshClient()->graphQL(
+            $this->portalPhp->config('projectName'),
             ['query' => $query, 'variables' => ['keyword' => $keyword]],
-            $this->versionParameters($branchName)
+            ['version' => 'published']
         )->send()->toArray();
 
         if (!empty($response['errors'])) {
@@ -397,7 +443,23 @@ GRAPHQL;
             ));
         }
 
-        $matches = Arr::get($response, 'data.rootNode.children.elements') ?: [];
+        return Arr::get($response, 'data.rootNode.children.elements') ?: [];
+    }
+
+    /**
+     * Select the portal implementation of the given CMS branch.
+     *
+     * @param array $nodes Portal implementations as returned by {@see findImplementations()}
+     * @param string|null $cmsBranch Global ID of the CMS branch, null for the default portal implementation (empty
+     *      field "branch")
+     * @return array|null The portal implementation
+     */
+    protected function select(array $nodes, ?string $cmsBranch): ?array
+    {
+        $branch = $cmsBranch ?? '';
+        $matches = array_values(array_filter($nodes, function ($node) use ($branch) {
+            return is_array($node) && $this->branchOf($node) === $branch;
+        }));
 
         if (empty($matches)) {
             return null;
@@ -407,12 +469,23 @@ GRAPHQL;
             Log::warning(sprintf(
                 'Found %d portal implementations with keyword %s, using %s',
                 count($matches),
-                $keyword,
+                $this->getKeyword(),
                 $matches[0]['uuid']
             ));
         }
 
         return $matches[0];
+    }
+
+    /**
+     * Get the value of the field "branch" of the portal implementation.
+     *
+     * @param array $node Portal implementation as returned by {@see IMPLEMENTATION_QUERY}
+     * @return string Global ID of the CMS branch, empty for the default portal implementation
+     */
+    protected function branchOf(array $node): string
+    {
+        return (string) (Arr::get($node, 'fields.' . self::FIELD_BRANCH) ?? '');
     }
 
     /**
@@ -426,21 +499,19 @@ GRAPHQL;
      * @param string $uuid
      * @param string|null $language
      * @param string $file
-     * @param string|null $branchName Name of the Mesh branch, null for the default branch
      */
     protected function downloadPackage(
         MeshClient $client,
         string $project,
         string $uuid,
         ?string $language,
-        string $file,
-        ?string $branchName = null
+        string $file
     ) {
         $nodeRequest = $client->findNodeByUuid($project, $uuid);
         $uri = $nodeRequest->getUri();
         $path = rtrim($uri->getPath(), '/') . '/binary/' . self::FIELD_PACKAGE;
         $request = $nodeRequest->withUri($uri->withPath($path));
-        $query = $this->versionParameters($branchName);
+        $query = ['version' => 'published'];
 
         if (!empty($language)) {
             $query['lang'] = $language;

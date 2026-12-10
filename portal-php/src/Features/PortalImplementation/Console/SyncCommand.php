@@ -7,8 +7,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Loads the configured portal implementation from Mesh, when it changed. Must be run when the portal is started and
- * is scheduled every minute.
+ * Loads the configured portal implementation from Mesh, when it changed, and deletes the portal implementations of
+ * CMS branches, which no longer exist in Mesh. Must be run when the portal is started and is scheduled every minute.
  */
 class SyncCommand extends Command
 {
@@ -56,6 +56,22 @@ class SyncCommand extends Command
         ];
 
         $this->info(sprintf($messages[$status] ?? 'Portal implementation %s: ' . $status, $service->getKeyword()));
+
+        // The default portal implementation was synchronized, so failures here do not change the exit code
+        try {
+            foreach ($service->cleanupBranches() as $cmsBranch) {
+                $this->info(sprintf('Deleted portal implementation of CMS branch %s', $cmsBranch));
+            }
+        } catch (\Throwable $e) {
+            Log::error(sprintf(
+                'Could not delete the portal implementations of removed CMS branches: %s',
+                $e->getMessage()
+            ), ['exception' => $e]);
+            $this->error(sprintf(
+                'Could not delete the portal implementations of removed CMS branches: %s',
+                $e->getMessage()
+            ));
+        }
 
         return self::SUCCESS;
     }

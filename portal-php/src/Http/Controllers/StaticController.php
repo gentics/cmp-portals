@@ -43,7 +43,7 @@ class StaticController extends ContentController
         // The files of the CMS branch must not be cached together with the files of the default portal implementation
         AppCache::bypass();
 
-        $file = $this->branchFile($cmsBranch, $path) ?? $this->defaultFile($path);
+        $file = (is_string($cmsBranch) ? $this->branchFile($cmsBranch, $path) : null) ?? $this->defaultFile($path);
 
         abort_if($file === null, 404);
 
@@ -70,19 +70,8 @@ class StaticController extends ContentController
      */
     protected function branchFile(string $cmsBranch, string $path): ?string
     {
-        $branchName = null;
-        $channelUuid = request()->query('channelUuid');
-        if (!empty($channelUuid)) {
-            $branchName = $this->portalPhp->gcmsChannelUuidToBranchName($channelUuid);
-        }
-
-        $meshBranch = $this->portalPhp->cmsBranchToBranch($cmsBranch, $branchName);
-        if ($meshBranch === null) {
-            return null;
-        }
-
         $branchImplementation = app(BranchImplementation::class);
-        if (!$branchImplementation->useBranch($meshBranch, false)) {
+        if (!$branchImplementation->useBranch($cmsBranch, false)) {
             return null;
         }
 

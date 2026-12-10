@@ -21,8 +21,8 @@ class CmsController extends ContentController
     /**
      * Action that loads the requested node from Mesh
      *
-     * When the query parameter cmsBranch is set (page rendered in a CMS branch), and the Mesh branch of this CMS branch
-     * exists, the content is loaded from this Mesh branch, and its portal implementation is used.
+     * When the query parameter cmsBranch is set (page rendered in a CMS branch), and there is a portal implementation
+     * for this CMS branch, it is used instead of the default portal implementation.
      *
      * @group Content
      * @urlParam folderPath string required Full webroot path to the resource Example: /content/blume.html
@@ -42,13 +42,8 @@ class CmsController extends ContentController
         }
 
         $cmsBranch = request()->query('cmsBranch');
-        if (!empty($cmsBranch)) {
-            $meshBranch = $this->portalPhp->cmsBranchToBranch($cmsBranch, $branchName);
-
-            if ($meshBranch !== null) {
-                $branchName = $meshBranch['name'];
-                app(BranchImplementation::class)->useBranch($meshBranch, true);
-            }
+        if (!empty($cmsBranch) && is_string($cmsBranch)) {
+            app(BranchImplementation::class)->useBranch($cmsBranch, true);
         }
 
         $path = Mesh::normalizePath($path);

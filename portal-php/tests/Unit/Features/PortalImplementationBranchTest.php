@@ -4,7 +4,6 @@ namespace Gentics\PortalPhp\Tests\Unit\Features;
 
 use Gentics\Mesh\Client\MeshClient;
 use Gentics\Mesh\Client\Rest\MeshRequest;
-use Gentics\PortalPhp\Features\DataProvider\DataProvider;
 use Gentics\PortalPhp\Features\Mesh\GraphqlLoader;
 use Gentics\PortalPhp\Features\PortalImplementation\BranchImplementation;
 use Gentics\PortalPhp\Features\PortalImplementation\PortalImplementationService;
@@ -18,18 +17,14 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use ZipArchive;
 
 /**
- * Test cases for using the portal implementation of a CMS branch, which the CMS publishes into a separate Mesh branch.
+ * Test cases for using the portal implementation of a CMS branch, which the CMS publishes as additional node with the
+ * global ID of the CMS branch in the field "branch".
  */
 class PortalImplementationBranchTest extends TestCase
 {
     /** Global ID of the CMS branch */
     protected const CMS_BRANCH = 'A547.1';
 
-    /** Mesh branch of the CMS branch in the fixture findBranchesWithCmsBranch.json */
-    protected const MESH_BRANCH = [
-        'uuid' => 'c0ffee00c0ffee00c0ffee00c0ffee01',
-        'name' => 'Portal_PHP_Reference_2.0 cmsbranch A547.1',
-    ];
 
     /**
      * @var string
@@ -47,9 +42,10 @@ class PortalImplementationBranchTest extends TestCase
     protected $service;
 
     /**
-     * @var array|null Implementation node returned by the GraphQL query, null for none
+     * @var array Implementation nodes returned by the GraphQL query (by global ID of the CMS branch, '' for the
+     *      default portal implementation)
      */
-    protected $node;
+    protected $nodes = [];
 
     /**
      * @var array Implementation GraphQL requests sent to Mesh (project, body, parameters)
@@ -93,7 +89,7 @@ class PortalImplementationBranchTest extends TestCase
         $this->meshClient->method('graphQL')->willReturnCallback(function ($project, $body, $parameters) {
             if (strpos($body['query'] ?? '', 'portalphp_implementation') !== false) {
                 $this->implementationRequests[] = [$project, $body, $parameters];
-                $data = ['data' => ['rootNode' => ['children' => ['elements' => $this->node ? [$this->node] : []]]]];
+                $data = ['data' => ['rootNode' => ['children' => ['elements' => array_values($this->nodes)]]]];
 
                 return $this->createMockedMeshRequest(json_encode($data));
             }
@@ -127,10 +123,9 @@ class PortalImplementationBranchTest extends TestCase
         );
         $this->app->instance(PortalImplementationService::class, $this->service);
 
-        $branches = json_decode($this->loadResponseFile('/findBranchesWithCmsBranch.json'), true)['data'];
-        $dataProvider = $this->createMock(DataProvider::class);
-        $dataProvider->method('retrieveBranches')->willReturn($branches);
-        $this->app->instance(DataProvider::class, $dataProvider);
+        // default portal implementation and the portal implementation of another CMS branch
+        $this->nodes[''] = $this->node('uuid0', '', 'default');
+        $this->nodes['A547.2'] = $this->node('uuid2', 'A547.2', 'other');
     }
 
     protected function tearDown(): void
@@ -141,15 +136,15 @@ class PortalImplementationBranchTest extends TestCase
     }
 
     /**
-     * Test that the portal implementation is loaded from the Mesh branch into the folders of the branch.
+     * Test that the portal implementation of the CMS branch is loaded into the folders of the CMS branch.
      */
     public function testSyncBranch()
     {
         $this->setPackage('checksum1', ['views/page.blade.php' => 'branch view', 'static/a.css' => 'branch css']);
 
-        $paths = $this->service->syncBranch(self::MESH_BRANCH);
+        $paths = $this->service->syncBranch(self::CMS_BRANCH);
 
-        $branchDir = $this->baseDir . '/state/branches/' . self::MESH_BRANCH['uuid'];
+        $branchDir = $this->baseDir . '/state/branches/' . self::CMS_BRANCH;
         $this->assertEquals($branchDir . '/views', $paths['views']);
         $this->assertEquals($branchDir . '/static', $paths['static']);
         $this->assertEquals('branch view', file_get_contents($branchDir . '/views/page.blade.php'));
@@ -157,45 +152,79 @@ class PortalImplementationBranchTest extends TestCase
         $this->assertFileDoesNotExist($this->baseDir . '/views/page.blade.php', 'Default views must not be changed');
 
         $this->assertCount(1, $this->implementationRequests);
-        $this->assertEquals(
-            ['version' => 'published', 'branch' => self::MESH_BRANCH['name']],
-            $this->implementationRequests[0][2]
-        );
+        $this->assertEquals(['version' => 'published'], $this->implementationRequests[0][2]);
         $this->assertEquals([[
             '/api/v1/test/nodes/uuid1/binary/package',
-            ['version' => 'published', 'branch' => self::MESH_BRANCH['name'], 'lang' => 'en'],
+            ['version' => 'published', 'lang' => 'en'],
         ]], $this->downloads);
 
-        // without force, the branch is not loaded again
-        $this->assertEquals($paths, $this->service->syncBranch(self::MESH_BRANCH, false));
+        // without force, the CMS branch is not loaded again
+        $this->assertEquals($paths, $this->service->syncBranch(self::CMS_BRANCH, false));
         $this->assertCount(1, $this->implementationRequests);
 
         // with force, it is checked again, but only downloaded when changed
-        $this->assertEquals($paths, $this->service->syncBranch(self::MESH_BRANCH, true));
+        $this->assertEquals($paths, $this->service->syncBranch(self::CMS_BRANCH, true));
         $this->assertCount(2, $this->implementationRequests);
         $this->assertCount(1, $this->downloads);
 
         $this->setPackage('checksum2', ['views/page.blade.php' => 'changed view']);
-        $this->service->syncBranch(self::MESH_BRANCH, true);
+        $this->service->syncBranch(self::CMS_BRANCH, true);
         $this->assertCount(2, $this->downloads);
         $this->assertEquals('changed view', file_get_contents($branchDir . '/views/page.blade.php'));
     }
 
     /**
-     * Test that a Mesh branch without the portal implementation uses the default portal implementation, and is only
+     * Test that a CMS branch without portal implementation uses the default portal implementation, and is only
      * checked again with force.
      */
     public function testSyncBranchNotFound()
     {
-        $this->node = null;
-
-        $this->assertNull($this->service->syncBranch(self::MESH_BRANCH));
-        $this->assertNull($this->service->syncBranch(self::MESH_BRANCH, false));
+        $this->assertNull($this->service->syncBranch(self::CMS_BRANCH));
+        $this->assertNull($this->service->syncBranch(self::CMS_BRANCH, false));
         $this->assertCount(1, $this->implementationRequests);
         $this->assertEmpty($this->downloads);
 
-        $this->assertNull($this->service->syncBranch(self::MESH_BRANCH, true));
+        $this->assertNull($this->service->syncBranch(self::CMS_BRANCH, true));
         $this->assertCount(2, $this->implementationRequests);
+    }
+
+    /**
+     * Test that invalid global IDs are rejected without asking Mesh.
+     */
+    public function testSyncBranchInvalid()
+    {
+        $this->nodes['..'] = $this->node('uuid3', '..', 'invalid');
+
+        $invalidBranches = [
+            '..',
+            '../' . self::CMS_BRANCH,
+            self::CMS_BRANCH . '/x',
+            '.hidden',
+            '',
+            self::CMS_BRANCH . "\n",
+        ];
+        foreach ($invalidBranches as $invalid) {
+            $this->assertNull($this->service->syncBranch($invalid), 'Paths for ' . json_encode($invalid));
+        }
+
+        $this->assertEmpty($this->implementationRequests);
+        $this->assertDirectoryDoesNotExist($this->baseDir . '/state/branches');
+    }
+
+    /**
+     * Test that the default portal implementation is the one with an empty field "branch".
+     */
+    public function testSyncDefault()
+    {
+        $this->setPackage('checksum1', ['views/page.blade.php' => 'branch view']);
+        unset($this->nodes['']);
+
+        $this->assertEquals(PortalImplementationService::STATUS_NOT_FOUND, $this->service->sync());
+        $this->assertEmpty($this->downloads);
+
+        $this->nodes[''] = $this->node('uuid0', '', 'default');
+        $this->assertEquals(PortalImplementationService::STATUS_UPDATED, $this->service->sync());
+        $this->assertEquals('/api/v1/test/nodes/uuid0/binary/package', $this->downloads[0][0]);
     }
 
     /**
@@ -217,14 +246,14 @@ class PortalImplementationBranchTest extends TestCase
         ]);
 
         $branchImplementation = $this->app->make(BranchImplementation::class);
-        $this->assertTrue($branchImplementation->useBranch(self::MESH_BRANCH, true));
+        $this->assertTrue($branchImplementation->useBranch(self::CMS_BRANCH, true));
 
         $this->assertEquals('branch view', view('branchtest')->render());
         $this->assertEquals('default only', view('onlydefault')->render());
         $this->assertEquals('Hello branch', __('messages.greeting'));
         $this->assertEquals('Other', __('messages.other'));
 
-        $branchDir = $this->baseDir . '/state/branches/' . self::MESH_BRANCH['uuid'];
+        $branchDir = $this->baseDir . '/state/branches/' . self::CMS_BRANCH;
         $this->assertEquals(
             realpath($branchDir . '/graphql/loadContent.graphql'),
             $branchImplementation->resolve('graphql', 'loadContent.graphql')
@@ -238,8 +267,8 @@ class PortalImplementationBranchTest extends TestCase
     }
 
     /**
-     * Test that the preview with the parameter cmsBranch loads the content from the Mesh branch of the CMS branch and
-     * renders the view of its portal implementation.
+     * Test that the preview with the parameter cmsBranch renders the view of the portal implementation of the CMS
+     * branch, and loads the content as without the parameter.
      */
     public function testPreview()
     {
@@ -252,14 +281,14 @@ class PortalImplementationBranchTest extends TestCase
         $response->assertOk();
         $this->assertEquals('branch preview', $response->getContent());
         $this->assertNotEmpty($this->contentRequests);
-        $this->assertEquals(self::MESH_BRANCH['name'], $this->contentRequests[0][2]['branch'] ?? null);
+        $this->assertNull($this->contentRequests[0][2]['branch'] ?? null);
     }
 
     /**
-     * Test that the preview with the parameter cmsBranch for a CMS branch without Mesh branch uses the default
-     * branch and portal implementation.
+     * Test that the preview with the parameter cmsBranch for a CMS branch without portal implementation uses the
+     * default portal implementation.
      */
-    public function testPreviewWithoutMeshBranch()
+    public function testPreviewWithoutBranchImplementation()
     {
         $this->write('views/branchtest.blade.php', 'default preview');
         $this->app['view']->getFinder()->prependLocation($this->baseDir . '/views');
@@ -272,7 +301,8 @@ class PortalImplementationBranchTest extends TestCase
         $this->assertEquals('default preview', $response->getContent());
         $this->assertNotEmpty($this->contentRequests);
         $this->assertNull($this->contentRequests[0][2]['branch'] ?? null);
-        $this->assertEmpty($this->implementationRequests);
+        $this->assertCount(1, $this->implementationRequests);
+        $this->assertEmpty($this->downloads);
     }
 
     /**
@@ -293,7 +323,17 @@ class PortalImplementationBranchTest extends TestCase
         $response->assertOk();
         $this->assertEquals('default only', file_get_contents($response->baseResponse->getFile()->getPathname()));
 
-        $response = $this->get('/static/a.css?cmsBranch=unknown');
+        foreach (['unknown', '..', '../' . self::CMS_BRANCH] as $other) {
+            $response = $this->get('/static/a.css?cmsBranch=' . urlencode($other));
+            $response->assertOk();
+            $this->assertEquals(
+                'default css',
+                file_get_contents($response->baseResponse->getFile()->getPathname()),
+                'File for CMS branch ' . $other
+            );
+        }
+
+        $response = $this->get('/static/a.css?cmsBranch[]=' . self::CMS_BRANCH);
         $response->assertOk();
         $this->assertEquals('default css', file_get_contents($response->baseResponse->getFile()->getPathname()));
 
@@ -351,18 +391,15 @@ class PortalImplementationBranchTest extends TestCase
     }
 
     /**
-     * Set the implementation node returned by the GraphQL query and the content of its package.
+     * Set the implementation node of {@see CMS_BRANCH} returned by the GraphQL query and the content of the package,
+     * which is returned for all downloads.
      *
      * @param string $checksum
      * @param array $entries Map of entry names to contents
      */
     protected function setPackage(string $checksum, array $entries)
     {
-        $this->node = [
-            'uuid' => 'uuid1',
-            'language' => 'en',
-            'fields' => ['package' => ['binaryUuid' => 'binary1', 'fileName' => 'impl.zip', 'sha512sum' => $checksum]],
-        ];
+        $this->nodes[self::CMS_BRANCH] = $this->node('uuid1', self::CMS_BRANCH, $checksum);
 
         $file = tempnam(sys_get_temp_dir(), 'portal-implementation-package-');
         $zip = new ZipArchive();
@@ -375,6 +412,26 @@ class PortalImplementationBranchTest extends TestCase
         $zip->close();
         $this->package = file_get_contents($file);
         unlink($file);
+    }
+
+    /**
+     * Create an implementation node as returned by the GraphQL query.
+     *
+     * @param string $uuid
+     * @param string $cmsBranch Global ID of the CMS branch, empty for the default portal implementation
+     * @param string $checksum
+     * @return array
+     */
+    protected function node(string $uuid, string $cmsBranch, string $checksum): array
+    {
+        return [
+            'uuid' => $uuid,
+            'language' => 'en',
+            'fields' => [
+                'branch' => $cmsBranch,
+                'package' => ['binaryUuid' => 'binary' . $uuid, 'fileName' => 'impl.zip', 'sha512sum' => $checksum],
+            ],
+        ];
     }
 
     /**

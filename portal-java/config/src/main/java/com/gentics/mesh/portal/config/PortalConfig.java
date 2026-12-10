@@ -89,7 +89,7 @@ public class PortalConfig implements Config {
 	private String portalImplementation;
 
 	@JsonProperty(defaultValue = "data/implementation/branches")
-	@JsonPropertyDescription("Path into which the portal implementations of CMS branches are extracted, one subfolder per Mesh branch. A preview request with the query parameter cmsBranch uses the Mesh branch of the CMS branch, and its portal implementation (if the Mesh branch contains one). This path is only used when a portal implementation is configured.")
+	@JsonPropertyDescription("Path into which the portal implementations of CMS branches are extracted, one subfolder per CMS branch (named with the global ID of the CMS branch). A request with the query parameter cmsBranch uses the portal implementation of the CMS branch (if it exists). Subfolders of CMS branches without portal implementation in Mesh are deleted. This path is only used when a portal implementation is configured.")
 	@EnvironmentVariable(name = BRANCH_IMPLEMENTATIONS_PATH_ENV, description = "Override the path for the portal implementations of CMS branches.")
 	private String branchImplementationsPath = "data/implementation/branches";
 

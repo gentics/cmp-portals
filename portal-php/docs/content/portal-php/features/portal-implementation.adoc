@@ -19,10 +19,13 @@ Create the schema `portalphp_implementation` with the following fields and assig
 | `keyword` | string | Keyword, which identifies the portal implementation
 | `name` | string | Name of the portal implementation
 | `description` | string | Description of the portal implementation
+| `branch` | string | Global ID of the CMS branch for the portal implementation of a CMS branch, empty otherwise
 | `package` | binary | Zip file containing the files of the portal implementation
 |===
 
-The portal implementation is a published node of this schema, which is a direct child of the root node of the project (`portal.projectName`) in the default branch.
+The portal implementation is a published node of this schema with an empty field `branch`, which is a direct child of the root node of the project (`portal.projectName`) in the default branch.
+
+NOTE: The field `branch` is required, also when CMS branches are not used. The {{%CMS%}} adds it to the schema, when it checks or repairs the Mesh ContentRepository.
 
 == Configuration
 
@@ -139,17 +142,17 @@ The portal keeps track of the files it copied (in `storage/app/portal-implementa
 
 == Portal implementation of a CMS branch
 
-When a page is rendered in a branch of the {{%CMS%}}, and the branch contains changed portal implementations, the {{%CMS%}} publishes the portal implementations of the branch into a separate {{%Mesh%}} branch, which is named `[base branch] cmsbranch [global ID of the CMS branch]` and tagged with `gcmsCmsBranch:[global ID of the CMS branch]`. The base branch is the {{%Mesh%}} branch of the node or channel. The {{%CMS%}} adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the preview requests and to the requests for static files, which it forwards to the portal.
+When a branch of the {{%CMS%}} contains a changed portal implementation, the {{%CMS%}} publishes it as an additional node of the implementation schema with the same keyword, which has the global ID of the {{%CMS%}} branch in the field `branch`. When a page is rendered in the {{%CMS%}} branch, the {{%CMS%}} adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the preview requests and to the requests for static files, which it forwards to the portal.
 
-For a preview request with this parameter, the portal
+For requests with this parameter, the portal
 
-. determines the base branch: the branch of the channel (query parameter `channelUuid`), or the latest branch of the project,
-. looks for the {{%Mesh%}} branch with the name and the tag of the {{%CMS%}} branch based on this branch (when it is not found in the cached list of branches, the branches are loaded again). When there is none (because the {{%CMS%}} branch contains no changed portal implementation, or it was not yet published), the request is handled as if it had no parameter `cmsBranch`,
-. loads the content from this {{%Mesh%}} branch,
-. loads the configured portal implementation (`portal.portalImplementation`) from this {{%Mesh%}} branch (the package is only downloaded, when its checksum changed), and extracts its package into the folder `storage/app/portal-implementation/branches/[uuid of the Mesh branch]`, with the subfolders `views`, `graphql`, `lang` and `static`,
-. uses these folders before the folders of the default portal implementation: views and GraphQL queries are taken from the folders of the {{%CMS%}} branch, when they contain them, and the translations of the {{%CMS%}} branch override the default translations. When the {{%Mesh%}} branch does not contain the portal implementation, the default portal implementation is used.
+. loads the portal implementation with the configured keyword (`portal.portalImplementation`) and the global ID of the {{%CMS%}} branch in the field `branch`. When there is none (because the {{%CMS%}} branch contains no changed portal implementation, or it was not yet published), or the parameter is no valid global ID, the default portal implementation is used,
+. extracts its package into the folder `storage/app/portal-implementation/branches/[global ID of the CMS branch]` (the package is only downloaded, when its checksum changed), with the subfolders `views`, `graphql`, `lang` and `static`,
+. uses these folders before the folders of the default portal implementation: views and GraphQL queries are taken from the folders of the {{%CMS%}} branch, when they contain them, and the translations of the {{%CMS%}} branch override the default translations.
 
-The {{%Mesh%}} branches of CMS branches are never selected for requests by host name or path prefix, so they are not used for normal requests.
+The content is loaded like for requests without the parameter.
+
+The command `php artisan portal:implementation:sync` (scheduled every minute) deletes the folders below `storage/app/portal-implementation/branches`, for which no portal implementation of the {{%CMS%}} branch exists in {{%Mesh%}} anymore (e.g. because the {{%CMS%}} branch was merged or deleted). When the portal implementations cannot be loaded, no folder is deleted, an error is logged, and the exit code of the command is not changed.
 
 === Static files of a CMS branch
 
@@ -176,4 +179,4 @@ location /static/ {
 
 Without this rule, the static files of the default portal implementation are served for pages in CMS branches.
 
-The folder `storage/app/portal-implementation/branches` must be writable (it is below `storage/app/portal-implementation`, see <<_writable_folders>>). The folders of {{%Mesh%}} branches of deleted CMS branches are not removed. The full response cache is not cleared, when the portal implementation of a CMS branch is updated.
+The folder `storage/app/portal-implementation/branches` must be writable (it is below `storage/app/portal-implementation`, see <<_writable_folders>>). The full response cache is not cleared, when the portal implementation of a CMS branch is updated.

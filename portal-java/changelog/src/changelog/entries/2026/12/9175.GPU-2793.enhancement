@@ -1,1 +1,1 @@
-The portal now supports the preview of pages in branches of the CMS: when the CMS renders a preview in a branch, the portal uses the portal implementation and content of that branch. See the documentation on portal implementations for details.
+The portal now supports the preview of pages in branches of the CMS: when the CMS renders a preview in a branch, the portal uses the portal implementation of that branch. See the documentation on portal implementations for details.
