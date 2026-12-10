@@ -2,6 +2,8 @@ package com.gentics.mesh.portal.branch;
 
 import static com.gentics.mesh.core.rest.MeshEvent.BRANCH_CREATED;
 import static com.gentics.mesh.core.rest.MeshEvent.BRANCH_DELETED;
+import static com.gentics.mesh.core.rest.MeshEvent.BRANCH_TAGGED;
+import static com.gentics.mesh.core.rest.MeshEvent.BRANCH_UNTAGGED;
 import static com.gentics.mesh.core.rest.MeshEvent.BRANCH_UPDATED;
 import static com.gentics.mesh.core.rest.MeshEvent.STARTUP;
 
@@ -55,7 +57,8 @@ public class BranchProviderImpl implements BranchProvider {
 	private void registerEventHandler() {
 		updateBranchInfo();
 
-		MeshEvent[] events = { BRANCH_CREATED, BRANCH_DELETED, BRANCH_UPDATED, STARTUP };
+		// Tag events are needed, because branches are selected by their tags, and tags are added after creating a branch
+		MeshEvent[] events = { BRANCH_CREATED, BRANCH_DELETED, BRANCH_UPDATED, BRANCH_TAGGED, BRANCH_UNTAGGED, STARTUP };
 
 		eventbus.registerEvents(events);
 		Observable.merge(
