@@ -173,7 +173,7 @@ public class NavigationHandler implements Handler<RoutingContext> {
 		PortalRoutingContext prc = wrap(rc);
 		MeshRestClient client = prc.isPreview() ? clientProvider.get() : clientProvider.get(rc);
 		GraphQLRequest request = new GraphQLRequest()
-			.setQuery(queryStore.getNavigationQuery())
+			.setQuery(prc.getQueryStore(queryStore).getNavigationQuery())
 			// TODO the language variable is not used yet in the default query.
 			.setVariables(new JsonObject().put("lang", prc.getContentLanguage()));
 

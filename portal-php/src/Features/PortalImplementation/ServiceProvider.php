@@ -6,6 +6,7 @@ use Gentics\PortalPhp\Features\ErrorHandler\Exceptions\PortalPhpException;
 use Gentics\PortalPhp\Features\PortalImplementation\Console\SyncCommand;
 use Gentics\PortalPhp\PortalPhp;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider as ServiceProviderIlluminate;
 use Throwable;
 
@@ -36,6 +37,11 @@ class ServiceProvider extends ServiceProviderIlluminate
                 storage_path('app/portal-implementation')
             );
         });
+
+        // Portal implementation of a CMS branch used for the current request
+        $this->app->scoped(BranchImplementation::class, function ($app) {
+            return new BranchImplementation($app[PortalImplementationService::class]);
+        });
     }
 
     /**
@@ -50,9 +56,10 @@ class ServiceProvider extends ServiceProviderIlluminate
         }
 
         if (!empty($this->app['config']->get('portal.portalImplementation'))) {
-            // Check for modifications of the portal implementation (requires the Laravel scheduler to run). This is a
-            // callback instead of the command, because the scheduler discards the output of commands (including their
-            // log, when logging to stdout/stderr). Exceptions of callbacks are reported (logged) by the scheduler.
+            // Check for modifications of the portal implementation and delete the portal implementations of removed
+            // CMS branches (requires the Laravel scheduler to run). This is a callback instead of the command, because
+            // the scheduler discards the output of commands (including their log, when logging to stdout/stderr).
+            // Exceptions of callbacks are reported (logged) by the scheduler.
             $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
                 $schedule->call(function (PortalImplementationService $service) {
                     try {
@@ -63,6 +70,16 @@ class ServiceProvider extends ServiceProviderIlluminate
                             $service->getKeyword(),
                             $e->getMessage()
                         ), 0, $e);
+                    }
+
+                    // The default portal implementation was synchronized, so a failing cleanup is only logged
+                    try {
+                        $service->cleanupBranches();
+                    } catch (Throwable $e) {
+                        Log::error(sprintf(
+                            'Could not delete the portal implementations of removed CMS branches: %s',
+                            $e->getMessage()
+                        ), ['exception' => $e]);
                     }
                 })->name(self::SCHEDULE_NAME)->everyMinute()->withoutOverlapping();
             });

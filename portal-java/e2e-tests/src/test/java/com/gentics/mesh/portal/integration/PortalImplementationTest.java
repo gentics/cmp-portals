@@ -93,6 +93,7 @@ public class PortalImplementationTest extends AbstractEndToEndTest {
 		schema.addField(new StringFieldSchemaImpl().setName("keyword"));
 		schema.addField(new StringFieldSchemaImpl().setName("name"));
 		schema.addField(new StringFieldSchemaImpl().setName("description"));
+		schema.addField(new StringFieldSchemaImpl().setName("branch"));
 		schema.addField(new BinaryFieldSchemaImpl().setName("package"));
 
 		ImportUtils.createSchemas(client, List.of(schema), project).blockingAwait();

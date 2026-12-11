@@ -5,6 +5,7 @@ namespace Gentics\PortalPhp\Http\Controllers;
 use Gentics\PortalPhp\Features\Mesh\GraphqlRequests\LoadContent;
 use Gentics\PortalPhp\Features\Mesh\Mesh;
 use Gentics\PortalPhp\Features\Mesh\Response;
+use Gentics\PortalPhp\Features\PortalImplementation\BranchImplementation;
 
 use Illuminate\Support\Arr;
 
@@ -19,6 +20,9 @@ class CmsController extends ContentController
 
     /**
      * Action that loads the requested node from Mesh
+     *
+     * When the query parameter cmsBranch is set (page rendered in a CMS branch), and there is a portal implementation
+     * for this CMS branch, it is used instead of the default portal implementation.
      *
      * @group Content
      * @urlParam folderPath string required Full webroot path to the resource Example: /content/blume.html
@@ -35,6 +39,11 @@ class CmsController extends ContentController
         $channelUuid = request()->input('channelUuid');
         if (!empty($channelUuid)) {
             $branchName = $this->portalPhp->gcmsChannelUuidToBranchName($channelUuid);
+        }
+
+        $cmsBranch = request()->query('cmsBranch');
+        if (!empty($cmsBranch) && is_string($cmsBranch)) {
+            app(BranchImplementation::class)->useBranch($cmsBranch, true);
         }
 
         $path = Mesh::normalizePath($path);

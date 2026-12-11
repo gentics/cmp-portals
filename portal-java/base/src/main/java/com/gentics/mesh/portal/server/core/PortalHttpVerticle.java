@@ -26,6 +26,7 @@ import com.gentics.mesh.portal.handler.AdditionalHeaderHandler;
 import com.gentics.mesh.portal.handler.OpenApiHandler;
 import com.gentics.mesh.portal.handler.PoweredByHandler;
 import com.gentics.mesh.portal.handler.SecurityHandler;
+import com.gentics.mesh.portal.implementation.CmsBranchImplementationHandler;
 import com.gentics.mesh.portal.search.SearchHandler;
 import com.gentics.mesh.portal.sitemap.SitemapHandler;
 import com.gentics.mesh.portal.tracing.RequestTracing;
@@ -101,9 +102,10 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	private final SecurityHandler securityHandler;
 	private final SearchHandler searchHandler;
 	private final OpenApiHandler openApiHandler;
+	private final CmsBranchImplementationHandler cmsBranchHandler;
 
 	@Inject
-	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler) {
+	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler, CmsBranchImplementationHandler cmsBranchHandler) {
 		this.appHandler = appHandler;
 		this.branchSelectorHandler = branchSelectorHandler;
 		this.cacheProvider = cacheProvider;
@@ -130,6 +132,7 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 		this.securityHandler = securityHandler;
 		this.searchHandler = searchHandler;
 		this.openApiHandler = openApiHandler;
+		this.cmsBranchHandler = cmsBranchHandler;
 	}
 
 	@Override
@@ -360,6 +363,12 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 			.method(POST)
 			.handler(branchSelectorHandler);
 
+		// preview requests of pages in a CMS branch use the Mesh branch (and portal implementation) of the CMS branch
+		router.routeWithRegex("/api/preview/(.*)")
+			.order(RouteOrder.BEFORE_API_ROUTES.getOrder())
+			.method(POST)
+			.handler(cmsBranchHandler::handlePreview);
+
 		var exampleRequest = new JsonObject()
 			.put("uuid", "b0ae041c824111ed9a480242ac180003")
 			.put("language", "en")
@@ -515,7 +524,18 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 		if (StringUtils.isNotBlank(config.getPortalImplementation())) {
 			// Serves the files of the portal implementation, and passes on requests for other files
 			implementationStaticHandler = new PortalImplementationStaticHandler(config);
-			staticFiles.withHandler(implementationStaticHandler);
+			staticFiles
+				// requests for static files of the portal implementation of a CMS branch select the base branch like preview requests
+				.withHandler(rc -> {
+					if (CmsBranchImplementationHandler.hasCmsBranch(rc)) {
+						branchSelectorHandler.handle(rc);
+					} else {
+						rc.next();
+					}
+				})
+				.withHandler(cmsBranchHandler::handleStatic)
+				.withHandler(implementationStaticHandler::handleBranch)
+				.withHandler(implementationStaticHandler);
 		}
 
 		staticFiles
