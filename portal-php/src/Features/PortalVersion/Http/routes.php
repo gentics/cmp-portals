@@ -10,11 +10,5 @@ Route::prefix(routerPrefix())
                 'PortalVersionController@getVersion'
             )
             ->priority(50);
-
-            Route::get(
-                '/api/preview',
-                'PortalVersionController@getVersionPreview'
-            )
-            ->priority(50);
         });
     });

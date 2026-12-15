@@ -572,7 +572,7 @@ class PortalPhp
      * @return MeshClient
      * @throws \Throwable
      */
-    protected function createBaseMeshClient($apiKey = null): MeshClient
+    public function createBaseMeshClient($apiKey = null): MeshClient
     {
         $client = $this->createMeshClient($apiKey);
         $this->setMeshClient($client);
