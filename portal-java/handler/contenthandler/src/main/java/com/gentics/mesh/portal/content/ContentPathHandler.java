@@ -250,7 +250,7 @@ public class ContentPathHandler extends AbstractBaseHandler implements Handler<R
 		PortalRoutingContext prc = wrap(rc);
 		MeshRestClient client = forPreview ? meshClientProvider.get() : meshClientProvider.get(prc);
 		GraphQLRequest request = new GraphQLRequest()
-			.setQuery(queryStore.getByPathQuery())
+			.setQuery(prc.getQueryStore(queryStore).getByPathQuery())
 			.setVariables(new JsonObject()
 				.put("path", fixedPath)
 				.put("language", prc.getLanguage())
@@ -536,7 +536,7 @@ public class ContentPathHandler extends AbstractBaseHandler implements Handler<R
 	 */
 	private Single<Map<String, String>> loadPageLanguages(PortalRoutingContext prc, String path) {
 		GraphQLRequest request = new GraphQLRequest()
-			.setQuery(queryStore.getLanguagesQuery())
+			.setQuery(prc.getQueryStore(queryStore).getLanguagesQuery())
 			.setVariables(new JsonObject().put("path", path));
 
 		log.debug("Loading available languages for {}", path);

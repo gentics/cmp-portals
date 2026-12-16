@@ -146,7 +146,10 @@ public class LanguageHelper {
 		Locale locale = lang == null ? Locale.getDefault() : new Locale(lang);
 
 		try {
-			return ResourceBundle.getBundle(bundle, locale, resourceBundleControl).getString(key);
+			// Use the translations of the portal implementation of a CMS branch, when the request uses one
+			String baseName = YamlResourceBundleControl.baseName(bundle, RenderContextUtils.getImplementationPaths(options.context));
+
+			return ResourceBundle.getBundle(baseName, locale, resourceBundleControl).getString(key);
 		} catch (MissingResourceException e) {
 			log.warn(
 				"Error while translating {} into language {} (bundle {}): {}",

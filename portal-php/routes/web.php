@@ -43,6 +43,13 @@ Route::prefix(routerPrefix())
                         ->priority(50);
 
                 });
+
+            // Static files of the portal implementation of a CMS branch (requests with the query parameter cmsBranch,
+            // which the web server passes to the portal). Requests without the parameter are handled like before.
+            Route::get('static/{path}', 'StaticController@index')
+                ->where(['path' => '.*'])
+                ->name('static')
+                ->priority(50);
         });
 });
 

@@ -17,9 +17,11 @@ import com.gentics.mesh.parameter.client.VersioningParametersImpl;
 import com.gentics.mesh.portal.api.Constants;
 import com.gentics.mesh.portal.api.content.LanguageSource;
 import com.gentics.mesh.portal.api.content.PreviewMode;
+import com.gentics.mesh.portal.api.queries.QueryStore;
 import com.gentics.mesh.portal.api.server.CookieProvider;
 import com.gentics.mesh.portal.applications.PortalApplication;
 import com.gentics.mesh.portal.config.option.CompatibilityOptions;
+import com.gentics.mesh.portal.implementation.ImplementationPaths;
 import com.gentics.mesh.portal.util.HandlerUtils;
 import com.gentics.mesh.rest.client.MeshRestClient;
 
@@ -61,6 +63,12 @@ public class PortalRoutingContext implements RoutingContext {
 	public static final String AUTH_ENABLED_KEY = "gpj.auth.enabled";
 
 	public static final String BRANCH_KEY = "gpj.branch";
+
+	/** Key of the {@link ImplementationPaths} of the portal implementation of a CMS branch used for the request. */
+	public static final String IMPLEMENTATION_PATHS_KEY = "gpj.implementationPaths";
+
+	/** Key of the {@link QueryStore} for the queries of the portal implementation of a CMS branch used for the request. */
+	private static final String QUERY_STORE_KEY = "gpj.queryStore";
 
 	public static final String DISABLE_CACHE_KEY = "gpj.cache.disabled";
 
@@ -614,6 +622,41 @@ public class PortalRoutingContext implements RoutingContext {
 	 */
 	public BranchResponse getBranch() {
 		return rc.get(BRANCH_KEY);
+	}
+
+	/**
+	 * Set the folders and the query store of the portal implementation of a CMS branch, which are used for this request
+	 * instead of the configured ones.
+	 *
+	 * @param paths folders of the portal implementation
+	 * @param queryStore query store for the queries of the portal implementation
+	 * @return fluent API
+	 */
+	public PortalRoutingContext setImplementation(ImplementationPaths paths, QueryStore queryStore) {
+		put(IMPLEMENTATION_PATHS_KEY, paths);
+		put(QUERY_STORE_KEY, queryStore);
+		return this;
+	}
+
+	/**
+	 * Get the folders of the portal implementation of a CMS branch used for this request.
+	 *
+	 * @return folders, or null when the configured folders are used
+	 */
+	public ImplementationPaths getImplementationPaths() {
+		return rc.get(IMPLEMENTATION_PATHS_KEY);
+	}
+
+	/**
+	 * Get the query store for this request.
+	 *
+	 * @param defaultStore query store for the configured query path
+	 * @return the query store of the portal implementation of a CMS branch, if set, otherwise the given default
+	 */
+	public QueryStore getQueryStore(QueryStore defaultStore) {
+		QueryStore queryStore = rc.get(QUERY_STORE_KEY);
+
+		return queryStore != null ? queryStore : defaultStore;
 	}
 
 	/**

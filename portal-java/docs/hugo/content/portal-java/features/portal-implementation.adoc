@@ -1,0 +1,179 @@
+---
+title: Portal implementation
+---
+
+:icons: font
+:source-highlighter: prettify
+:toc:
+
+Instead of deploying the templates, GraphQL queries, i18n files and static files with the portal, {{%GPJava%}} can load
+them from {{%Mesh%}}. They are stored as a zip file (the _package_) in a node of the {{%Mesh%}} project, and the portal
+updates its files whenever the package changes.
+
+== Setup in {{%Mesh%}}
+
+Create the schema `[schemaPrefix]_implementation`footnote:[With `schemaPrefix` being either the value of
+`meshSchemaPrefix`, or if that is not set the `meshProject`.] with the following fields and assign it to the project:
+
+[options="header"]
+|===
+| Field | Type | Description
+| `keyword` | string | Keyword, which identifies the portal implementation
+| `name` | string | Name of the portal implementation
+| `description` | string | Description of the portal implementation
+| `branch` | string | Global ID of the CMS branch for the portal implementation of a CMS branch, empty otherwise
+| `package` | binary | Zip file containing the files of the portal implementation
+|===
+
+The portal implementation is a published node of this schema with an empty field `branch`, which is a direct child of
+the root node of the project (`meshProject`) in the default branch.
+
+NOTE: The field `branch` is required, also when CMS branches are not used. {{%CMS%}} adds it to the schema, when it
+checks or repairs the Mesh ContentRepository.
+
+The portal loads the portal implementation with the API key of the link:../development/configuration.html#_mesh[Mesh
+settings] (`mesh.apiKey`), so it needs read permission on the node.
+
+== Configuration
+
+Set the keyword of the portal implementation in the link:../development/configuration.html#_general[general setting]
+`portalImplementation` (environment variable `PORTAL_IMPLEMENTATION`).
+
+[source,yaml]
+----
+portalImplementation: "my-implementation"
+static:
+  implementationPath: "data/implementation/static" <1>
+----
+<1> Optional, folder for the static files of the portal implementation (environment variable
+`STATIC_IMPLEMENTATION_PATH`). This is the default value.
+
+When no portal implementation is configured, only the local files are used.
+
+== Loading the portal implementation
+
+The portal implementation is loaded when the portal is started, before the
+link:../development/configuration.html#_monitoring[start-up checks] are performed.
+
+During runtime, the portal listens to the {{%Mesh%}} events for publishing, unpublishing, moving and deleting nodes of
+the implementation schema in the project, and loads the portal implementation again for each of these events, and
+whenever the connection to the {{%Mesh%}} eventbus is (re-)established. The package is only downloaded again, when its
+checksum changed.
+
+When the portal implementation cannot be found or has no package, a warning is logged and the local files are used.
+When it cannot be loaded or extracted, an error is logged and the local files are left unchanged. In both cases the
+start of the portal continues, and the start-up checks are performed with the local files.
+
+After each update
+
+* the caches of the GraphQL queries, the templates, the i18n files, the cached content and the
+  link:../development/caching.html[caches] created by the `CacheProvider` are cleared,
+* the event `PortalEvents.PORTAL_IMPLEMENTATION_UPDATED` (address `mesh.portal.implementation.updated`) is published
+  on the Vert.x event bus, with the keyword of the portal implementation as message. Custom implementations can
+  listen to it to clear their own caches containing data loaded from templates, queries or i18n files.
+
+=== Start-up checks
+
+When the start-up check mode (`monitoring.startupCheckMode`) is `UNREADY`, the start-up checks are repeated after each
+update of the portal implementation. A failing check makes the portal not ready, and when the checks pass again
+(e.g. because a broken query was fixed in a later version of the portal implementation), the portal becomes ready
+again.
+
+With the mode `ABORT`, the checks are only performed on startup.
+
+=== Writable folders
+
+The user running the portal needs write permission on the following folders, because the portal implementation is
+extracted into them at runtime:
+
+* `templatesPath`
+* `queryPath`
+* `i18nPath`
+* `static.implementationPath` (default `data/implementation/static`)
+* `branchImplementationsPath` (default `data/implementation/branches`, see
+  <<_portal_implementation_of_a_cms_branch>>)
+* the temporary folder of the JVM (`java.io.tmpdir`), where the package is unpacked first
+
+Folders which do not exist are created, which requires write permission on their parent folder. Otherwise, loading the
+portal implementation fails (an error is logged) and the local files are used.
+
+On OpenShift, containers run with an arbitrary user ID, which is a member of the group `root` (0). So the folders must
+be writable for this group, e.g. in the Dockerfile of the portal (with the default paths, relative to the working
+directory of the portal):
+
+[source,dockerfile]
+----
+RUN mkdir -p data/templates data/queries data/i18n data/implementation/static data/implementation/branches \
+    && chgrp -R 0 data \
+    && chmod -R g=u data
+----
+
+== Package
+
+The package is a zip file with the following folders:
+
+[options="header"]
+|===
+| Folder | Target | Behaviour
+| `templates` | `templatesPath` | Replaces the contents of the target folder
+| `queries` | `queryPath` | Replaces the contents of the target folder
+| `i18n` | `i18nPath` | Replaces the contents of the target folder
+| `static` | `static.implementationPath` | Replaces the contents of the target folder, see below
+|===
+
+When the package does not contain one of these folders, its target folder is emptied, so that no outdated local files
+are used. All other folders and files of the package are ignored (a warning is logged).
+
+The package is completely unpacked before any target folder is changed, so an invalid package (e.g. a corrupt zip
+file, or an entry pointing outside of its folder) leaves all target folders unchanged.
+
+=== Static files
+
+The files of the folder `static` are extracted into the separate folder `static.implementationPath`, and not into
+`static.path`, so the static files of the portal itself are kept. The portal serves the static files of both folders
+under `/static/`. When both contain the same path, the file of the portal implementation is served.
+
+For example, the entry `static/css/style.css` of the package is served as `/static/css/style.css`.
+
+== Portal implementation of a CMS branch
+
+When a branch of {{%CMS%}} contains a changed portal implementation, the CMS publishes it as an additional node of the
+implementation schema with the same keyword, which has the global ID of the CMS branch in the field `branch`. When a page
+is rendered in the CMS branch, the CMS adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the
+preview requests and to the requests for static files, which it forwards to the portal.
+
+For requests with this parameter, the portal
+
+. loads the portal implementation with the configured keyword (`portalImplementation`) and the global ID of the CMS
+  branch in the field `branch`. When there is none (because the CMS branch contains no changed portal implementation,
+  or it was not yet published), or the parameter is no valid global ID, the request is handled as if it had no
+  parameter `cmsBranch`,
+. extracts its package into the folder `[branchImplementationsPath]/[global ID of the CMS branch]`, with the
+  subfolders `templates`, `queries`, `i18n` and `static`. Preview requests check for a changed package each time (the
+  package is only downloaded, when its checksum changed), requests for static files only load it, when it was not
+  loaded before,
+. uses the templates, queries, translations and static files of this folder. Static files, which do not exist in this
+  folder, are served from the folders of the default portal implementation and of the portal (see
+  <<_static_files>>).
+
+The page data, navigation and breadcrumb are loaded from the {{%Mesh%}} branch selected for the request, like for
+requests without the parameter.
+
+[source,yaml]
+----
+branchImplementationsPath: "data/implementation/branches" <1>
+----
+<1> Optional, folder for the portal implementations of CMS branches (environment variable
+`BRANCH_IMPLEMENTATIONS_PATH`). This is the default value.
+
+Each time the portal loads the default portal implementation (see <<_loading_the_portal_implementation>>), it deletes
+the folders below `branchImplementationsPath`, for which no portal implementation of the CMS branch exists in
+{{%Mesh%}} anymore (e.g. because the CMS branch was merged or deleted). When the portal implementations cannot be
+loaded, no folder is deleted.
+
+When the portal implementation of a CMS branch is updated, the same caches are cleared and the same event is published
+as for an update of the default portal implementation (see <<_loading_the_portal_implementation>>).
+
+Limitations:
+
+* The search handler and the forms helper always use the templates of `templatesPath`.

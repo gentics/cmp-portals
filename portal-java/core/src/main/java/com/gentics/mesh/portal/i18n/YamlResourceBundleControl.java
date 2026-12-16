@@ -16,9 +16,16 @@ import javax.inject.Singleton;
 
 import com.gentics.mesh.portal.config.PortalConfig;
 import com.gentics.mesh.portal.config.option.CachingOptions;
+import com.gentics.mesh.portal.implementation.ImplementationPaths;
 
 /**
  * Control for {@link ResourceBundle} implementation that reads translations from YAML files located in configured i18n path (see {@link PortalConfig#getI18nPath()}).
+ *
+ * <p>
+ *     The translations of the portal implementation of a CMS branch are read from its own i18n folder. The base name
+ *     of such a bundle contains the folder (see {@link #baseName(String, ImplementationPaths)}), because the
+ *     {@link ResourceBundle} cache does not distinguish bundles by their control.
+ * </p>
  */
 @Singleton
 public class YamlResourceBundleControl extends Control {
@@ -26,6 +33,26 @@ public class YamlResourceBundleControl extends Control {
 	 * Supported formats (i.e. extensions)
 	 */
 	private final static List<String> FORMATS = Arrays.asList("yml", "yaml");
+
+	/**
+	 * Separator between the bundle name and the i18n folder in a base name.
+	 */
+	private final static char FOLDER_SEPARATOR = '#';
+
+	/**
+	 * Get the base name for loading the given bundle from the i18n folder of the given portal implementation.
+	 *
+	 * @param bundle bundle name
+	 * @param paths folders of the portal implementation of a CMS branch, null for the configured i18n path
+	 * @return base name
+	 */
+	public static String baseName(String bundle, ImplementationPaths paths) {
+		if (paths == null) {
+			return bundle;
+		}
+
+		return bundle + FOLDER_SEPARATOR + paths.i18n().toAbsolutePath();
+	}
 
 	private final PortalConfig config;
 
@@ -101,10 +128,18 @@ public class YamlResourceBundleControl extends Control {
 	 */
 	protected File getFile(String baseName, Locale locale, String format) {
 		if (FORMATS.contains(format)) {
+			String folder = config.getI18nPath();
+			int separator = baseName.indexOf(FOLDER_SEPARATOR);
+
+			if (separator >= 0) {
+				folder = baseName.substring(separator + 1);
+				baseName = baseName.substring(0, separator);
+			}
+
 			String bundleName = toBundleName(baseName, locale);
 			String resourceName = toResourceName(bundleName, format);
 
-			return new File(config.getI18nPath(), resourceName);
+			return new File(folder, resourceName);
 		} else {
 			return null;
 		}
