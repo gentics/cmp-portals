@@ -32,7 +32,7 @@ if (!function_exists('renderBlade')) {
 if (!function_exists('filterArrayWildcard')) {
     /**
      * Filters the array $original with the array $filter.
-     * Each entry of $original is compared with eeach entry of $filter.
+     * Each entry of $original is compared with each entry of $filter.
      * If one of the entries matches the filter, the entry is not removed.
      * @param array $original Input array
      * @param array $filter Filter list with wildcard support
@@ -166,5 +166,35 @@ if (! function_exists('urlRel')) {
         }
 
         return $url;
+    }
+}
+
+if (! function_exists('isPreviewMode')) {
+    /**
+     * Tells if the current state is CMS Preview or not by the actual controller name
+     * @return bool
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
+     */
+    function isPreviewMode()
+    {
+        $portalPhp = app()->make(PortalPhp::class);
+        $renderMode = $portalPhp->renderMode();
+
+        return $renderMode === RenderMode::PREVIEW;
+    }
+}
+
+if (! function_exists('isEditMode')) {
+    /**
+     * Tells if the current state is CMS Edit or not by the actual controller name
+     * @return bool
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
+     */
+    function isEditMode()
+    {
+        $portalPhp = app()->make(PortalPhp::class);
+        $renderMode = $portalPhp->renderMode();
+
+        return $renderMode === RenderMode::EDIT;
     }
 }

@@ -26,6 +26,7 @@ import com.gentics.mesh.portal.handler.AdditionalHeaderHandler;
 import com.gentics.mesh.portal.handler.OpenApiHandler;
 import com.gentics.mesh.portal.handler.PoweredByHandler;
 import com.gentics.mesh.portal.handler.SecurityHandler;
+import com.gentics.mesh.portal.handler.VersionSecurityHandler;
 import com.gentics.mesh.portal.search.SearchHandler;
 import com.gentics.mesh.portal.sitemap.SitemapHandler;
 import com.gentics.mesh.portal.tracing.RequestTracing;
@@ -99,11 +100,12 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	private final AdditionalHeaderHandler additionalHeaderHandler;
 	private final CookieProvider cookieProvider;
 	private final SecurityHandler securityHandler;
+	private final VersionSecurityHandler versionSecurityHandler;
 	private final SearchHandler searchHandler;
 	private final OpenApiHandler openApiHandler;
 
 	@Inject
-	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler) {
+	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, VersionSecurityHandler versionSecurityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler) {
 		this.appHandler = appHandler;
 		this.branchSelectorHandler = branchSelectorHandler;
 		this.cacheProvider = cacheProvider;
@@ -128,6 +130,7 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 		this.additionalHeaderHandler = additionalHeaderHandler;
 		this.cookieProvider = cookieProvider;
 		this.securityHandler = securityHandler;
+		this.versionSecurityHandler = versionSecurityHandler;
 		this.searchHandler = searchHandler;
 		this.openApiHandler = openApiHandler;
 	}
@@ -442,7 +445,9 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 			.withOrder(RouteOrder.API_ROUTES.getOrder())
 			.produces("application/json")
 			.withExampleResponse(HttpResponseStatus.OK, versionInfo, "The version of this portal")
-			.withHandler(securityHandler)
+			.withExampleResponse(HttpResponseStatus.UNAUTHORIZED, "Request denied because the Mesh API key is invalid or lacks update permission on the project")
+			.withExampleResponse(HttpResponseStatus.FORBIDDEN, "Request denied due to missing/invalid Authorization header")
+			.withHandler(versionSecurityHandler)
 			.withHandler(rc -> rc.response().end(versionInfo.encode()))
 			.build();
 	}

@@ -10,6 +10,7 @@ use Gentics\PortalPhp\PortalPhp;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Http\Response;
 use GuzzleHttp\Exception\GuzzleException;
+use Laminas\Diactoros\ServerRequestFactory;
 
 class FormGeneratorHandler
 {
@@ -158,12 +159,15 @@ class FormGeneratorHandler
      */
     public function handle3rdGen()
     {
+        $request = ServerRequestFactory::fromGlobals();
+        $targetProject = $this->sanitizeProjectParam($request->getQueryParams()['project'] ?? null);
+
         /**
          * Proxy requests directly to the FormGenerator Plugin 3rd generation (unified)
          * with passing the current client token (or null, if not logged in).
          */
         $response = $this->mesh->proxy(
-            '/' . $this->projectName . '/plugins/forms/form/',
+            '/' . $targetProject . '/plugins/forms/form/',
             [
                 new FilterRequestCookies($this->forwardCookies),
                 new RemoveRoutePath(null),
@@ -180,18 +184,39 @@ class FormGeneratorHandler
         return $response;
     }
 
+    private function sanitizeProjectParam(string|null $projectName): string
+    {
+        if (\is_null($projectName)) {
+            return $this->projectName;
+        }
+
+        // If there's any slashes in it, we have to prevent path-traversal
+        if (\strpos($projectName, '/') !== false) {
+            $projectName = \array_filter(\explode('/', $projectName), fn ($part) => $part !== "")[0];
+        }
+        // Prevent reverse path-traversal
+        if ($projectName === "..") {
+            $projectName = $this->projectName;
+        }
+
+        return $projectName;
+    }
+
     /**
      * @return mixed
      * @throws \Throwable
      */
     public function handleTranslations()
     {
+        $request = ServerRequestFactory::fromGlobals();
+        $targetProject = $this->sanitizeProjectParam($request->getQueryParams()['project'] ?? null);
+
         /**
          * Proxy requests directly to the FormGenerator Plugin 3rd generation (unified)
          * with passing the current client token (or null, if not logged in).
          */
         $response = $this->mesh->proxy(
-            '/' . $this->projectName . '/plugins/forms/translations/',
+            '/' . $targetProject . '/plugins/forms/translations/',
             [
                 new FilterRequestCookies($this->forwardCookies),
                 new RemoveRoutePath(null),
@@ -360,6 +385,7 @@ class FormGeneratorHandler
             $templateName = (!empty($templateContext) ? rtrim($templateContext, '/') . '/' : '')
                 . $pollResultsTemplate;
 
+            $targetProject = $this->sanitizeProjectParam(request()->query('project'));
             $url = $this->projectName . '/plugins/forms/form/' . urlencode($formUuid) . '/results';
 
             if (isset($language) && trim($language) !== '') {
@@ -414,6 +440,8 @@ class FormGeneratorHandler
         if (!empty($pluginName)) {
             $markup .= " data-plugin-name=\"" . htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8') . "\"";
         }
+
+        $markup .= " data-channel-name=\"" . \htmlspecialchars($this->projectName, ENT_QUOTES, 'UTF-8') . "\"";
 
         if (!empty($staticServePath)) {
             if (!str_ends_with($staticServePath, '/')) {

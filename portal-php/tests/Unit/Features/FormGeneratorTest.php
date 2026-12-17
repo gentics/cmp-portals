@@ -125,6 +125,21 @@ class FormGeneratorTest extends TestCase
     }
 
     /**
+     * The FormGen API uses the project name as data-channel-name for the web app
+     * to build its API and translation URLs (SUP-20384).
+     */
+    public function testFormGeneratorRenderEmitsChannelNameForProjectName()
+    {
+        config(['portal.projectName' => 'project1']);
+
+        $fg = new FormGeneratorHandler($this->portalPhp);
+        $markup = $fg->render(static::$testFormUuid);
+
+        $this->assertNotNull($markup);
+        $this->assertStringContainsString('data-channel-name="project1"', $markup);
+    }
+
+    /**
      * When showResults is true, render fetches poll result JSON from the forms
      * plugin and renders it through the configured poll results Blade template.
      */

@@ -65,7 +65,7 @@ docker login docker.gentics.com
 
 == Next steps
 
-Continue with link:run-the-demo.html[Run the demo] or link:new-laravel-project.html[New Laravel project].
+Create a new link:new-cmp-project.html[CMP Project]
 
 == More details
 
