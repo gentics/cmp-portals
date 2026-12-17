@@ -1,5 +1,6 @@
 ---
 title: Authentication
+description: "Authentication and authorization with OpenID Connect via Keycloak."
 ---
 
 :icons: font

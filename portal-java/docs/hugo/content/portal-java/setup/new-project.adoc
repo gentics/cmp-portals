@@ -1,5 +1,6 @@
 ---
 title: New project
+description: "Set up a basic portal project with Maven, the needed Java classes and the configuration."
 ---
 
 :icons: font

@@ -1,5 +1,6 @@
 ---
 title: Search handler
+description: "Full text search with the Mesh Search plugin and a Handlebars results template."
 ---
 
 :icons: font

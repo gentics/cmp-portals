@@ -1,5 +1,6 @@
 ---
 title: Requirements / tool configuration
+description: "Required tools and how to install and configure them."
 ---
 
 :icons: font
