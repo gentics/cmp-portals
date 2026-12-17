@@ -1,5 +1,6 @@
 ---
 title: Error handling
+description: "Configure status pages for HTTP errors such as 404 and 500."
 ---
 
 :icons: font

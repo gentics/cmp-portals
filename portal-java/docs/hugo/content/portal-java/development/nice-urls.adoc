@@ -1,5 +1,6 @@
 ---
 title: Nice URLs
+description: "Use Nice URLs and alternate URLs to avoid duplicate content for search engines."
 ---
 :icons: font
 :source-highlighter: prettify

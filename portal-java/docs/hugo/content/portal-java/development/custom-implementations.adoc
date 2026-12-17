@@ -1,5 +1,6 @@
 ---
 title: Custom implementations
+description: "Extend the portal with custom Handlebars helpers, portal applications and handlers."
 ---
 
 :icons: font
