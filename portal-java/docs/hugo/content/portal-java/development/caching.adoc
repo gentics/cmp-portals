@@ -1,5 +1,6 @@
 ---
 title: Caching
+description: "Caching of rendered pages and data, custom caches, the cache clear endpoint and browser caching."
 ---
 :icons: font
 :source-highlighter: prettify

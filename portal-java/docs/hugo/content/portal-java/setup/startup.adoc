@@ -1,5 +1,6 @@
 ---
 title: Portal startup
+description: "The portal startup sequence and how it waits for Gentics Mesh."
 layout: "single"
 ---
 :icons: font

@@ -1,5 +1,6 @@
 ---
 title: Mesh REST Client
+description: "Get and use a Mesh REST client in custom handlers."
 ---
 
 :icons: font

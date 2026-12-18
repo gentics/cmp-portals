@@ -1,5 +1,6 @@
 ---
 title: Custom redirects
+description: "Redirect URLs that cause a 404 error to configured targets."
 ---
 
 :icons: font

@@ -1,5 +1,6 @@
 ---
 title: Handlebars templates
+description: "How templates use Handlebars and which context variables are available."
 ---
 
 :icons: font

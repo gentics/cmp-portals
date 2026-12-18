@@ -1,5 +1,6 @@
 ---
 title: API endpoints
+description: "Protected API endpoints for the CMP integration, such as cache clear and preview."
 ---
 :icons: font
 :source-highlighter: prettify

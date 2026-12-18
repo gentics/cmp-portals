@@ -1,5 +1,6 @@
 ---
 title: Gentics Image Store
+description: "Resize and manipulate images with the same endpoints as the Gentics Image Store of the CMS."
 ---
 
 :icons: font

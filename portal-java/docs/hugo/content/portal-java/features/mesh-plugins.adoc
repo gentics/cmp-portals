@@ -1,5 +1,6 @@
 ---
 title: Mesh plugins
+description: "Proxy handlers for the Mesh plugins and for custom plugins."
 ---
 
 :icons: font

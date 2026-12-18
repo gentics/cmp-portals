@@ -1,5 +1,6 @@
 ---
 title: Portal implementation
+description: "Load templates, GraphQL queries, i18n and static files as a package from Gentics Mesh instead of deploying them with the portal."
 ---
 
 :icons: font

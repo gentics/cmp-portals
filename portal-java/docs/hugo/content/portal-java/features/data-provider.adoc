@@ -1,5 +1,6 @@
 ---
 title: Data provider
+description: "Periodically load data from Gentics Mesh or any HTTP resource for handlers and rendering."
 ---
 
 :icons: font
