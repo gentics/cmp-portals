@@ -212,6 +212,9 @@ do NOT pipe it through nindent.
             value: "{{ .Values.auth.logoutRedirect }}"
           - name: AUTH_REDIRECT_COOKIE_MAX_AGE
             value: "{{ .Values.auth.redirectCookieMaxAge }}"
+          {{- with include "gentics-common.otelEnv" (dict "root" . "local" .Values.otel "extraEnv" .Values.extraEnv "defaultServiceName" "Gentics Portal Java" "defaultAgentPath" "") }}
+          {{- . | nindent 10 }}
+          {{- end }}
 
 {{ toYaml .Values.extraEnv | indent 10 }}
           {{- /*
@@ -240,14 +243,14 @@ do NOT pipe it through nindent.
             containerPort: 3001
             protocol: TCP
 
-        livenessProbe:
-          {{- toYaml .Values.livenessProbe | nindent 10 }}
-
-        readinessProbe:
-          {{- toYaml .Values.readinessProbe | nindent 10 }}
-
-        startupProbe:
-          {{- toYaml .Values.startupProbe | nindent 10 }}
+        {{- range $name := list "livenessProbe" "readinessProbe" "startupProbe" }}
+          {{- with index $.Values $name }}
+            {{- if or $.Values.monitoring.enabled (ne (toString ((.httpGet).port)) "monitoring") }}
+        {{ $name }}:
+              {{- toYaml . | nindent 10 }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
 
         resources:
 {{ toYaml .Values.resources | indent 12 }}
