@@ -1,0 +1,182 @@
+---
+title: Portal implementation
+description: "Load the views, GraphQL queries, translations and static files of the portal from Mesh."
+---
+
+:icons: font
+:source-highlighter: prettify
+:toc:
+
+Instead of deploying the views, GraphQL queries, translations and static files with the portal, {{%GPPHP%}} can load them from {{%Mesh%}}. They are stored as a zip file (the _package_) in a node of the {{%Mesh%}} project, and the portal updates its files whenever the package changes.
+
+== Setup in {{%Mesh%}}
+
+Create the schema `portalphp_implementation` with the following fields and assign it to the project:
+
+[options="header"]
+|===
+| Field | Type | Description
+| `keyword` | string | Keyword, which identifies the portal implementation
+| `name` | string | Name of the portal implementation
+| `description` | string | Description of the portal implementation
+| `branch` | string | Global ID of the CMS branch for the portal implementation of a CMS branch, empty otherwise
+| `package` | binary | Zip file containing the files of the portal implementation
+|===
+
+The portal implementation is a published node of this schema with an empty field `branch`, which is a direct child of the root node of the project (`portal.projectName`) in the default branch.
+
+NOTE: The field `branch` is required, also when CMS branches are not used. The {{%CMS%}} adds it to the schema, when it checks or repairs the Mesh ContentRepository.
+
+== Configuration
+
+Set the keyword of the portal implementation in `portal.portalImplementation` (environment variable `PORTAL_IMPLEMENTATION`). The name of the schema can be changed in `portal.schemas.implementation`.
+
+```php
+'portalImplementation' => env('PORTAL_IMPLEMENTATION'),
+
+'schemas' => [
+    // ...
+    'implementation' => 'portalphp_implementation',
+],
+```
+
+When no portal implementation is configured, only the local files are used.
+
+The portal uses the API key (`portal.apiKey`) to load the portal implementation, so it needs read permission on the node.
+
+== Loading the portal implementation
+
+The portal implementation is loaded by the command
+
+```bash
+php artisan portal:implementation:sync
+```
+
+Run this command when the portal is started (e.g. in the entrypoint of the container, before the web server is started).
+
+To detect modifications during runtime, the command is scheduled every minute, so the link:https://laravel.com/docs/12.x/scheduling#running-the-scheduler[Laravel scheduler] must run (`php artisan schedule:run` every minute, or `php artisan schedule:work`). The package is only downloaded again, when its checksum changed.
+
+When the portal implementation cannot be found or has no package, a warning is logged and the local files are used. When it cannot be loaded or extracted, the command fails and the local files are left unchanged.
+
+When the full response cache is enabled (`portal.cache.http.enabled`), it is cleared after each update. Views and GraphQL queries are recompiled automatically, because their files changed.
+
+=== Running in a container
+
+The command and the scheduler must run in the same container as the web server, because they update the files of this container. When the container runs as a non-root user, cron cannot be used, but the scheduler can be started with `php artisan schedule:work` in the entrypoint script of the container, before the web server is started:
+
+```bash
+#!/bin/bash
+cd /portal
+
+# Load the portal implementation before the web server is started, use the local files when this fails
+php artisan portal:implementation:sync || echo "Portal implementation could not be loaded, using local files"
+
+# Run the Laravel scheduler in the background (writing to the log of the container)
+php artisan schedule:work > /proc/1/fd/1 2> /proc/1/fd/2 &
+
+# Start the web server (e.g. apache2-foreground)
+exec "$@"
+```
+
+The scheduler is not restarted, when it terminates. If this is required, use a process manager (like `supervisord`) to run the web server and the scheduler.
+
+Errors of the scheduled synchronization are logged by the scheduler, so its output must be written to the log of the container (as in the example above).
+
+When the container runs several replicas, each replica loads the portal implementation itself.
+
+==== Writable folders
+
+The user running the container needs write permission on the following folders, because the portal implementation is extracted into them at runtime:
+
+* `storage/app/portal-implementation` (state, temporary files and backups)
+* `resources/views`
+* `resources/graphql`
+* `lang`
+* `public/static`
+
+Folders which do not exist are created, which requires write permission on their parent folder. Otherwise, the synchronization fails (e.g. with `mkdir(): Permission denied` or `The folder /portal/storage/app/portal-implementation is not writable`) and the local files are used.
+
+On OpenShift, containers run with an arbitrary user ID, which is a member of the group `root` (0). So the folders must be writable for this group, e.g. in the Dockerfile of the portal (before switching to the user of the portal):
+
+```dockerfile
+RUN mkdir -p /portal/storage/app/portal-implementation \
+        /portal/resources/views /portal/resources/graphql /portal/lang /portal/public/static \
+    && chgrp -R 0 /portal/storage /portal/resources /portal/lang /portal/public/static \
+    && chmod -R g=u /portal/storage /portal/resources /portal/lang /portal/public/static
+```
+
+This only works for users which are members of the group `root` (0). When the container runs with a fixed user which is not a member of this group (e.g. a user `portal` created in the Dockerfile), the folders must be owned by this user instead, e.g.:
+
+```dockerfile
+RUN mkdir -p /portal/storage/app/portal-implementation \
+        /portal/resources/views /portal/resources/graphql /portal/lang /portal/public/static \
+    && chown -R portal /portal/storage /portal/resources /portal/lang /portal/public/static
+```
+
+Alternatively, add the user to the group `root` (0) and use the example above.
+
+NOTE: Translations and compiled Blade views are PHP files. When OPcache is configured with `opcache.validate_timestamps=0`, changes of these files are only used after the web server was restarted, so `opcache.validate_timestamps` must be enabled (which is the default).
+
+== Package
+
+The package is a zip file with the following folders:
+
+[options="header"]
+|===
+| Folder | Target | Behaviour
+| `views` | `resources/views` | Replaces the contents of the target folder
+| `graphql` | `resources/graphql` | Replaces the contents of the target folder
+| `lang` | `lang` | Replaces the contents of the target folder
+| `static` | `public/static` | Is copied into the target folder, see below
+|===
+
+When the package does not contain one of the folders `views`, `graphql` or `lang`, its target folder is emptied. All other folders and files of the package (including a folder `public`) are ignored (a warning is logged).
+
+=== Static files
+
+The files of the folder `static` are copied into the folder `public/static` of the portal, so that the portal serves both the static files it already contains and the static files of the portal implementation. When both contain the same path, the file of the portal implementation is used.
+
+For example, the entry `static/css/main.css` of the package is copied to `public/static/css/main.css` and served as `/static/css/main.css`.
+
+The portal keeps track of the files it copied (in `storage/app/portal-implementation`). When a later version of the portal implementation no longer contains a file, the file is removed, and the original file of the portal is restored, if the portal implementation had replaced one.
+
+== Portal implementation of a CMS branch
+
+When a branch of the {{%CMS%}} contains a changed portal implementation, the {{%CMS%}} publishes it as an additional node of the implementation schema with the same keyword, which has the global ID of the {{%CMS%}} branch in the field `branch`. When a page is rendered in the {{%CMS%}} branch, the {{%CMS%}} adds the query parameter `cmsBranch=[global ID of the CMS branch]` to the preview requests and to the requests for static files, which it forwards to the portal.
+
+For requests with this parameter, the portal
+
+. loads the portal implementation with the configured keyword (`portal.portalImplementation`) and the global ID of the {{%CMS%}} branch in the field `branch`. When there is none (because the {{%CMS%}} branch contains no changed portal implementation, or it was not yet published), or the parameter is no valid global ID, the default portal implementation is used,
+. extracts its package into the folder `storage/app/portal-implementation/branches/[global ID of the CMS branch]` (the package is only downloaded, when its checksum changed), with the subfolders `views`, `graphql`, `lang` and `static`,
+. uses these folders before the folders of the default portal implementation: views and GraphQL queries are taken from the folders of the {{%CMS%}} branch, when they contain them, and the translations of the {{%CMS%}} branch override the default translations.
+
+The content is loaded like for requests without the parameter.
+
+After each synchronization of the default portal implementation (the scheduled synchronization every minute and the command `php artisan portal:implementation:sync`, see <<_loading_the_portal_implementation>>), the portal deletes the folders below `storage/app/portal-implementation/branches`, for which no portal implementation of the {{%CMS%}} branch exists in {{%Mesh%}} anymore (e.g. because the {{%CMS%}} branch was merged or deleted). When the portal implementations cannot be loaded, no folder is deleted and an error is logged; the synchronization of the default portal implementation is not affected (and the exit code of the command is not changed).
+
+=== Static files of a CMS branch
+
+Requests for `/static/...` with the query parameter `cmsBranch` are handled by the portal (route `static`): it serves the file of the portal implementation of the {{%CMS%}} branch, or the file of `public/static`, when the {{%CMS%}} branch has no portal implementation or it does not contain the file. These responses are not stored in the full response cache. The portal implementation of the {{%CMS%}} branch is only loaded by these requests, when it was not loaded before (normally, the preview loads it). Requests without the parameter are handled like before.
+
+Since the web server normally serves the files in `public/static` directly, it must pass requests with the parameter `cmsBranch` to the portal, e.g. for Apache (before the rules of the portal in `public/.htaccess`):
+
+```apache
+RewriteEngine On
+RewriteCond %{QUERY_STRING} (^|&)cmsBranch= [NC]
+RewriteRule ^static/ index.php [L]
+```
+
+or for nginx:
+
+```nginx
+location /static/ {
+    if ($arg_cmsBranch) {
+        rewrite ^ /index.php last;
+    }
+    try_files $uri /index.php?$query_string;
+}
+```
+
+Without this rule, the static files of the default portal implementation are served for pages in CMS branches.
+
+The folder `storage/app/portal-implementation/branches` must be writable (it is below `storage/app/portal-implementation`, see <<_writable_folders>>). The full response cache is not cleared, when the portal implementation of a CMS branch is updated.

@@ -3,6 +3,7 @@ package com.gentics.mesh.portal.util;
 import com.gentics.mesh.portal.api.Constants;
 import com.gentics.mesh.portal.api.content.LanguageSource;
 import com.gentics.mesh.portal.context.PortalRoutingContext;
+import com.gentics.mesh.portal.implementation.ImplementationPaths;
 import com.github.jknack.handlebars.Context;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -25,6 +26,7 @@ public final class RenderContextUtils {
 	// separators by Context, so we need to escape them.
 	private static final String LANGUAGE_KEY = '[' + Constants.RC_LANGUAGE + ']';
 	private static final String NODE_TO_RENDER_KEY = '[' + Constants.RC_NODE_TO_RENDER + ']';
+	private static final String IMPLEMENTATION_PATHS_KEY = '[' + PortalRoutingContext.IMPLEMENTATION_PATHS_KEY + ']';
 
 	// Prevent instantiation.
 	private RenderContextUtils() {
@@ -149,5 +151,18 @@ public final class RenderContextUtils {
 	 */
 	public static boolean isPreview(Context context) {
 		return context.get(PortalRoutingContext.PREVIEW_KEY) != null;
+	}
+
+	/**
+	 * Get the folders of the portal implementation of a CMS branch used for the request.
+	 *
+	 * @see PortalRoutingContext#getImplementationPaths()
+	 * @param context The handlebars context
+	 * @return folders, or null when the configured folders are used
+	 */
+	public static ImplementationPaths getImplementationPaths(Context context) {
+		Object paths = context.get(IMPLEMENTATION_PATHS_KEY);
+
+		return paths instanceof ImplementationPaths ? (ImplementationPaths) paths : null;
 	}
 }

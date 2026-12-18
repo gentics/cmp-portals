@@ -2,6 +2,7 @@ package com.gentics.mesh.portal.server.core;
 
 import com.gentics.mesh.portal.DataProviderVerticle;
 import com.gentics.mesh.portal.api.Constants;
+import com.gentics.mesh.portal.api.PortalEvents;
 import com.gentics.mesh.portal.api.PortalVersion;
 import com.gentics.mesh.portal.api.RouteOrder;
 import com.gentics.mesh.portal.api.cache.CacheProvider;
@@ -26,6 +27,7 @@ import com.gentics.mesh.portal.handler.OpenApiHandler;
 import com.gentics.mesh.portal.handler.PoweredByHandler;
 import com.gentics.mesh.portal.handler.SecurityHandler;
 import com.gentics.mesh.portal.handler.VersionSecurityHandler;
+import com.gentics.mesh.portal.implementation.CmsBranchImplementationHandler;
 import com.gentics.mesh.portal.search.SearchHandler;
 import com.gentics.mesh.portal.sitemap.SitemapHandler;
 import com.gentics.mesh.portal.util.HandlerUtils;
@@ -38,6 +40,7 @@ import io.vertx.core.http.HttpServerOptions;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,6 +93,9 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	private final SitemapHandler sitemapHandler;
 	private final Provider<StaticHandler> staticHandler;
 	private final FormGenStaticHandler formgenStaticHandler;
+
+	/** Handler for the static files of the portal implementation, null when no portal implementation is configured. */
+	private PortalImplementationStaticHandler implementationStaticHandler;
 	private final TemplateHandler templateHandler;
 	private final AdditionalHeaderHandler additionalHeaderHandler;
 	private final CookieProvider cookieProvider;
@@ -97,9 +103,10 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	private final VersionSecurityHandler versionSecurityHandler;
 	private final SearchHandler searchHandler;
 	private final OpenApiHandler openApiHandler;
+	private final CmsBranchImplementationHandler cmsBranchHandler;
 
 	@Inject
-	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, VersionSecurityHandler versionSecurityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler) {
+	public PortalHttpVerticle(PortalApplicationHandler appHandler, QueryParameterBranchSelector branchSelectorHandler, CacheProvider cacheProvider, CachingHandler cachingHandler, PortalConfig config, ContentPathHandler contentHandler, ContentLanguageHandler contentLanguageHandler, CroppingGisHandler croppingGisHandler, DataProviderVerticle dataProvider, HandlebarsTemplateEngine engine, ErrorHandler errorHandler, GisHandler gisHandler, LoggerHandler loggerHandler, NavigationHandler navigationHandler, PoweredByHandler poweredByHandler, ContentPreviewHandler previewHandler, RedirectHandler redirectHandler, SitemapHandler sitemapHandler, Provider<StaticHandler> staticHandler, FormGenStaticHandler formGenStaticHandler, TemplateHandler templateHandler, AdditionalHeaderHandler additionalHeaderHandler, CookieProvider cookieProvider, SecurityHandler securityHandler, VersionSecurityHandler versionSecurityHandler, SearchHandler searchHandler, OpenApiHandler openApiHandler, CmsBranchImplementationHandler cmsBranchHandler) {
 		this.appHandler = appHandler;
 		this.branchSelectorHandler = branchSelectorHandler;
 		this.cacheProvider = cacheProvider;
@@ -127,6 +134,7 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 		this.versionSecurityHandler = versionSecurityHandler;
 		this.searchHandler = searchHandler;
 		this.openApiHandler = openApiHandler;
+		this.cmsBranchHandler = cmsBranchHandler;
 	}
 
 	@Override
@@ -138,6 +146,15 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 		router.route().failureHandler(errorHandler);
 		router.route().failureHandler(redirectHandler);
 		addRoutes(router);
+
+		vertx.eventBus().localConsumer(PortalEvents.PORTAL_IMPLEMENTATION_UPDATED.address(), message -> {
+			clearCaches();
+			ResourceBundle.clearCache();
+			if (implementationStaticHandler != null) {
+				implementationStaticHandler.rebuild();
+			}
+			log.info("Caches cleared after update of portal implementation {}", message.body());
+		});
 
 		int serverPort = config.getServerPort();
 		String serverHost = config.getServerHost();
@@ -308,10 +325,7 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 			.withHandler(securityHandler)
 			.withHandler(rc -> {
 				try {
-					cachingHandler.clear();
-					cacheProvider.clearAll();
-					contentHandler.clearCache();
-					engine.clearCache();
+					clearCaches();
 					// Not exactly caches, but this seems a good place to force a refresh.
 					dataProvider.refreshNow();
 					redirectHandler.refreshNow(rc);
@@ -327,6 +341,17 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	}
 
 	/**
+	 * Clear the cached values of the caching handler, all caches created by the {@link CacheProvider}, the content
+	 * handler and the templates.
+	 */
+	private void clearCaches() {
+		cachingHandler.clear();
+		cacheProvider.clearAll();
+		contentHandler.clearCache();
+		engine.clearCache();
+	}
+
+	/**
 	 * Add necessary handlers for <code>/api/preview</code>.
 	 *
 	 * @param router The router to add routes to
@@ -337,6 +362,12 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 			.order(RouteOrder.BEFORE_API_ROUTES.getOrder())
 			.method(POST)
 			.handler(branchSelectorHandler);
+
+		// preview requests of pages in a CMS branch use the Mesh branch (and portal implementation) of the CMS branch
+		router.routeWithRegex("/api/preview/(.*)")
+			.order(RouteOrder.BEFORE_API_ROUTES.getOrder())
+			.method(POST)
+			.handler(cmsBranchHandler::handlePreview);
 
 		var exampleRequest = new JsonObject()
 			.put("uuid", "b0ae041c824111ed9a480242ac180003")
@@ -480,14 +511,33 @@ public class PortalHttpVerticle extends PortalServerVerticle {
 	 * @param router The router to add the static routes to
 	 */
 	private void addStaticHandlers(Router router) {
-		InternalEndpointBuilder.wrap(router)
+		var staticFiles = InternalEndpointBuilder.wrap(router)
 			.withDisplayName("Static files")
 			.withDescription("Serves static files from the portals \"static\" directory")
 			.withPath("/static/*")
 			.withRAMLPath("/static/:path")
 			.withUriParameter("path", "Path to the static file", "/css/style.css")
 			.withOrder(RouteOrder.BEFORE_CONTENT_ROUTES.getOrder())
-			.withMethod(GET)
+			.withMethod(GET);
+
+		if (StringUtils.isNotBlank(config.getPortalImplementation())) {
+			// Serves the files of the portal implementation, and passes on requests for other files
+			implementationStaticHandler = new PortalImplementationStaticHandler(config);
+			staticFiles
+				// requests for static files of the portal implementation of a CMS branch select the base branch like preview requests
+				.withHandler(rc -> {
+					if (CmsBranchImplementationHandler.hasCmsBranch(rc)) {
+						branchSelectorHandler.handle(rc);
+					} else {
+						rc.next();
+					}
+				})
+				.withHandler(cmsBranchHandler::handleStatic)
+				.withHandler(implementationStaticHandler::handleBranch)
+				.withHandler(implementationStaticHandler);
+		}
+
+		staticFiles
 			.withHandler(staticHandler.get())
 			.withExampleResponse(HttpResponseStatus.OK, "Requested static resource")
 			.build();

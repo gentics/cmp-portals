@@ -93,7 +93,7 @@ public class LanguageVariantLoader {
 	 * @return A {@code Single} with a map of language variants
 	 */
 	public Single<Map<String, String>> getLanguageVariants(String path) {
-		return adminClient.graphql(projectName, createRequest(path)).toSingle()
+		return adminClient.graphql(projectName, createRequest(queryStore, path)).toSingle()
 			.doOnSubscribe(ignored -> log.debug("Loading language variants for path without cache: {}", path))
 			.compose(resultProcessor(path));
 	}
@@ -261,7 +261,7 @@ public class LanguageVariantLoader {
 		return rc -> {
 			PortalRoutingContext prc = PortalRoutingContext.wrap(rc);
 
-			return meshClientProvider.get(prc).graphql(projectName, createRequest(path), prc.getVersion()).toSingle()
+			return meshClientProvider.get(prc).graphql(projectName, createRequest(prc.getQueryStore(queryStore), path), prc.getVersion()).toSingle()
 				.observeOn(RxUtils.scheduler(rc))
 				.doOnError(portalInfo::checkState)
 				.doOnError(RxUtils.onErrorRethrowCode(prc, log, "loadLanguages"))
@@ -272,12 +272,13 @@ public class LanguageVariantLoader {
 	/**
 	 * Create the GraphQL request to load the specified path.
 	 *
+	 * @param store The query store to take the query from
 	 * @param path The path to load language variants for
 	 * @return The GraphQL request to load the specified path
 	 */
-	private GraphQLRequest createRequest(String path) {
+	private GraphQLRequest createRequest(QueryStore store, String path) {
 		return new GraphQLRequest()
-			.setQuery(queryStore.getLanguagesQuery())
+			.setQuery(store.getLanguagesQuery())
 			.setVariables(new JsonObject().put("path", path));
 	}
 

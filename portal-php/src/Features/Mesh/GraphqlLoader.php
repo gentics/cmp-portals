@@ -2,6 +2,8 @@
 namespace Gentics\PortalPhp\Features\Mesh;
 
 use Gentics\PortalPhp\Features\ErrorHandler\Exceptions;
+use Gentics\PortalPhp\Features\PortalImplementation\BranchImplementation;
+use Gentics\PortalPhp\Features\PortalImplementation\PortalImplementationExtractor;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Support\Arr;
@@ -283,7 +285,23 @@ class GraphqlLoader
      */
     protected function templatePath(string $path)
     {
-        return resource_path('graphql/' . $path);
+        return static::branchTemplatePath($path) ?? resource_path('graphql/' . $path);
+    }
+
+    /**
+     * Get the query file of the portal implementation of a CMS branch, when the request uses one.
+     *
+     * @param string $path
+     * @return string|null The file, or null when no CMS branch is used, or its portal implementation does not
+     *      contain the file
+     */
+    protected static function branchTemplatePath(string $path): ?string
+    {
+        if (!app()->bound(BranchImplementation::class)) {
+            return null;
+        }
+
+        return app(BranchImplementation::class)->resolve(PortalImplementationExtractor::FOLDER_GRAPHQL, $path);
     }
 
     /**

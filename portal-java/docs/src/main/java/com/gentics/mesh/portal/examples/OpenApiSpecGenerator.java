@@ -41,6 +41,7 @@ import com.gentics.mesh.portal.handler.OpenApiHandler;
 import com.gentics.mesh.portal.handler.PoweredByHandler;
 import com.gentics.mesh.portal.handler.SecurityHandler;
 import com.gentics.mesh.portal.handler.VersionSecurityHandler;
+import com.gentics.mesh.portal.implementation.CmsBranchImplementationHandler;
 import com.gentics.mesh.portal.openapi.PortalOpenAPIv3Generator;
 import com.gentics.mesh.portal.search.SearchHandler;
 import com.gentics.mesh.portal.server.core.PortalHttpVerticle;
@@ -185,7 +186,8 @@ public class OpenApiSpecGenerator {
 			securityHandler,
 			mock(VersionSecurityHandler.class),
 			searchHandler,
-			openApiHandler);
+			openApiHandler,
+			mock(CmsBranchImplementationHandler.class));
 	}
 	/**
 	 * Build-time entry point which renders Portal | Java's current route table into an {@code openapi.yaml} file.
