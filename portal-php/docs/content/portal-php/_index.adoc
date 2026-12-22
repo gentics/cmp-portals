@@ -5,4 +5,38 @@ cascade:
   product: "Gentics CMP"
 ---
 
-{{%GPPHP%}} is a commercial library for the popular Laravel framework that enables you to fetch and render content from the open-source {{%Mesh%}} Content Repository. It is typically used in combination with the commercial content management system {{%CMS%}}.
+// Structure follows the CMS and Mesh start pages: preamble, Contents, Related documentation.
+
+{{%GPPHP%}} is a library for https://laravel.com/[Laravel] applications, available as the Composer package
+`gentics/portal-php`. The metapackage `gentics/portal-php-laravel` installs it together with the matching Laravel
+packages. It reads the content that {{%CMS%}} has published into the {{%Mesh%}} Content Repository and renders it
+as a website, with routing, templates, navigation, search and forms.
+
+Within the Gentics Content Management Platform (CMP), the portal is the part that visitors see. Gentics maintains
+two portal frameworks, {{%GPPHP%}} for the PHP/Laravel world and link:{{< relref "/portal-java/_index.adoc" >}}[Gentics Portal | java]
+for the Java/Vert.x world; both talk to the same Gentics Mesh.
+
+{{%GPPHP%}} is open source under the Apache License 2.0. Its Helm chart for running the portal on Kubernetes is an
+Enterprise Module under the Business Source License 1.1; production use of the Helm chart requires a commercial
+license from Gentics.
+
+This documentation covers setting up a portal project, the features of the portal and its development.
+
+== Contents
+
+* link:{{< relref "/portal-php/setup/_index.adoc" >}}[Setup] – requirements and tool configuration, and a new CMP
+project from the Docker Compose template.
+* link:{{< relref "/portal-php/features/_index.adoc" >}}[Features] – portal implementation, Mesh requests, helpers,
+authentication, search, sitemaps, Form Generator, likes and comments, custom redirects, error handling and OpenAPI.
+* link:{{< relref "/portal-php/development/_index.adoc" >}}[Development] – routes, views, localization, caching,
+Nice URLs and remote debugging.
+
+== Related documentation
+
+* link:{{< relref "/api-docs/_index.adoc" >}}[Open API specifications of Gentics CMP]
+* link:{{< relref "/mesh/_index.asciidoc" >}}[Gentics Mesh]
+* link:{{< relref "/cms/_index.adoc" >}}[Gentics CMS]
+* link:{{< relref "/plugins/_index.adoc" >}}[Mesh Plugins]
+* link:{{< relref "/portal-java/_index.adoc" >}}[Gentics Portal | java]
+* link:https://github.com/gentics/cmp-portals/tree/main/ee/portal-php/helm-chart[Helm chart for Gentics Portal | php]
+* link:https://www.gentics.com/cmp/changelog/[Gentics CMP changelog]

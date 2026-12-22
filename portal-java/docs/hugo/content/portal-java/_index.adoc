@@ -5,6 +5,38 @@ cascade:
   product: "Gentics CMP"
 ---
 
-{{%GPJava%}} is a commercial library built on https://vertx.io[Vert.x] that enables you to fetch and
-render content from the open-source {{%Mesh%}} Content Repository. It is typically used in combination with the commercial content
-management system {{%CMS%}}.
+// Structure follows the CMS and Mesh start pages: preamble, Contents, Related documentation.
+
+{{%GPJava%}} is a collection of libraries for building a portal server with https://vertx.io[Vert.x].
+It reads the content that {{%CMS%}} has published into the {{%Mesh%}} Content Repository and renders it as a
+website, with routing, templates, navigation, search and forms.
+
+Within the Gentics Content Management Platform (CMP), the portal is the part that visitors see. Gentics maintains
+two portal frameworks, {{%GPJava%}} for the Java/Vert.x world and link:{{< relref "/portal-php/_index.adoc" >}}[Gentics Portal | php]
+for the PHP/Laravel world; both talk to the same Gentics Mesh.
+
+{{%GPJava%}} is open source under the Apache License 2.0. Its Helm chart for running the portal on Kubernetes is an
+Enterprise Module under the Business Source License 1.1; production use of the Helm chart requires a commercial
+license from Gentics.
+
+This documentation covers setting up a portal project, the features of the portal and its development.
+
+== Contents
+
+* link:{{< relref "/portal-java/setup/_index.adoc" >}}[Setup] – requirements and tool configuration, running the demo,
+a new project and the portal startup.
+* link:{{< relref "/portal-java/features/_index.adoc" >}}[Features] – delivering content, portal implementation,
+authentication, search, sitemaps, data provider, Form Generator, Gentics Image Store, Mesh plugins, custom redirects,
+error handling, monitoring and OpenAPI.
+* link:{{< relref "/portal-java/development/_index.adoc" >}}[Development] – configuration, Handlebars templates and
+helpers, caching, Nice URLs, the Mesh REST client, API endpoints and custom implementations.
+
+== Related documentation
+
+* link:{{< relref "/api-docs/_index.adoc" >}}[Open API specifications of Gentics CMP]
+* link:{{< relref "/mesh/_index.asciidoc" >}}[Gentics Mesh]
+* link:{{< relref "/cms/_index.adoc" >}}[Gentics CMS]
+* link:{{< relref "/plugins/_index.adoc" >}}[Mesh Plugins]
+* link:{{< relref "/portal-php/_index.adoc" >}}[Gentics Portal | php]
+* link:https://github.com/gentics/cmp-portals/tree/main/ee/portal-java/helm-chart[Helm chart for Gentics Portal | java]
+* link:https://www.gentics.com/cmp/changelog/[Gentics CMP changelog]
