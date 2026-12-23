@@ -1,6 +1,6 @@
 ---
-title: Mesh plugins
-description: "Proxy handlers for the Mesh plugins and for custom plugins."
+title: Gentics Mesh Plugins
+description: "Proxy handlers for the Gentics Mesh Plugins and for custom plugins."
 ---
 
 :icons: font
@@ -57,7 +57,7 @@ public void start() {
 When more fine grained control over the created proxy handler is needed, the `BasicPluginHandler` constructor can
 also be provided with an initialized proxy via `new BasicPluginHandler("customPlugin", customProxy)`.
 
-## Available Mesh plugins
+## Available Gentics Mesh Plugins
 
 {{%GPJava%}} already comes with handlers for the following commercial {{%Mesh%}} plugins, which just need to be
 added in the `BootstrapInitializer`.

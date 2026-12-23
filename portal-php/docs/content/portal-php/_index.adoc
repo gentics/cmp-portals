@@ -36,7 +36,7 @@ Nice URLs and remote debugging.
 * link:{{< relref "/api-docs/_index.adoc" >}}[Open API specifications of Gentics CMP]
 * link:{{< relref "/mesh/_index.asciidoc" >}}[Gentics Mesh]
 * link:{{< relref "/cms/_index.adoc" >}}[Gentics CMS]
-* link:{{< relref "/plugins/_index.adoc" >}}[Mesh Plugins]
+* link:{{< relref "/plugins/_index.adoc" >}}[Gentics Mesh Plugins]
 * link:{{< relref "/portal-java/_index.adoc" >}}[Gentics Portal | java]
 * link:https://github.com/gentics/cmp-portals/tree/main/ee/portal-php/helm-chart[Helm chart for Gentics Portal | php]
 * link:https://www.gentics.com/cmp/changelog/[Gentics CMP changelog]

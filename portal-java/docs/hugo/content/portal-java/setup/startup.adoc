@@ -33,7 +33,7 @@ For {{%Mesh%}} to be ready it has to be
 The portal will check the above conditions every few seconds until Mesh becomes
 ready, and will then continue with the startup.
 
-=== Mesh plugins
+=== Gentics Mesh Plugins
 
 When a portal implementation depends on certain {{%Mesh%}} plugins, those can
 be link:../development/configuration.html#_mesh[configured] with the

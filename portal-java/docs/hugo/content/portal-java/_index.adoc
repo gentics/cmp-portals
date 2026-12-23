@@ -26,7 +26,7 @@ This documentation covers setting up a portal project, the features of the porta
 * link:{{< relref "/portal-java/setup/_index.adoc" >}}[Setup] – requirements and tool configuration, running the demo,
 a new project and the portal startup.
 * link:{{< relref "/portal-java/features/_index.adoc" >}}[Features] – delivering content, portal implementation,
-authentication, search, sitemaps, data provider, Form Generator, Gentics Image Store, Mesh plugins, custom redirects,
+authentication, search, sitemaps, data provider, Form Generator, Gentics Image Store, Gentics Mesh Plugins, custom redirects,
 error handling, monitoring and OpenAPI.
 * link:{{< relref "/portal-java/development/_index.adoc" >}}[Development] – configuration, Handlebars templates and
 helpers, caching, Nice URLs, the Mesh REST client, API endpoints and custom implementations.
@@ -36,7 +36,7 @@ helpers, caching, Nice URLs, the Mesh REST client, API endpoints and custom impl
 * link:{{< relref "/api-docs/_index.adoc" >}}[Open API specifications of Gentics CMP]
 * link:{{< relref "/mesh/_index.asciidoc" >}}[Gentics Mesh]
 * link:{{< relref "/cms/_index.adoc" >}}[Gentics CMS]
-* link:{{< relref "/plugins/_index.adoc" >}}[Mesh Plugins]
+* link:{{< relref "/plugins/_index.adoc" >}}[Gentics Mesh Plugins]
 * link:{{< relref "/portal-php/_index.adoc" >}}[Gentics Portal | php]
 * link:https://github.com/gentics/cmp-portals/tree/main/ee/portal-java/helm-chart[Helm chart for Gentics Portal | java]
 * link:https://www.gentics.com/cmp/changelog/[Gentics CMP changelog]
