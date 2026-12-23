@@ -35,7 +35,7 @@ choose the correct language as the default language.
 
 == Startpage
 
-When a user navigates to only the domain without any path of the site run with {{%GPPHP%}} the portal will serve the page configured in `config/portal.php` at `startPage` in language determined as described in the link:#_default_language[default language section].
+When a user navigates to only the domain without any path of the site run with {{%GPPHP%}} the portal will serve the page configured in `config/portal.php` at `startPage` in language determined as described in the link:#_gentics_portal_php_default_language[default language section].
 
 === Startpage example:
 * startpage configured is `/index.de.html`

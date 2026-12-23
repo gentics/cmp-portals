@@ -1,5 +1,6 @@
 ---
 title: Search handler
+description: "Full text search with the Mesh Search plugin and a Handlebars results template."
 ---
 
 :icons: font
@@ -7,7 +8,7 @@ title: Search handler
 :toc:
 
 There is a possibility to implement a simple full text search functionality using {{%GPJava%}} and link:+++https://www.gentics.com/mesh/premium-features/search/#overview+++[Gentics Mesh Search Plugin]. Using a dedicated
-link:+++../config/search_options+++[search handler configuration] one can enable the handler itself (disabled by default), provide a Handlebars template
+link:../development/configuration.html#search_options[search handler configuration] one can enable the handler itself (disabled by default), provide a Handlebars template
 for the results rendering, as well as perform some basic search request configuration.
 
 == Query parameters

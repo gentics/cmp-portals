@@ -1,5 +1,6 @@
 ---
 title: Custom redirects
+description: "Redirect URLs that cause a 404 error to configured targets."
 ---
 
 :icons: font
@@ -7,7 +8,7 @@ title: Custom redirects
 :toc:
 
 When a page for a request cannot be found, the portal will check if there are
-link:../development/configuration.html#_custom_redirect[custom redirects] configured, and if the URL that caused the _404
+link:../development/configuration.html#custom_redirect_options[custom redirects] configured, and if the URL that caused the _404
 Not Found_ error has an entry in this map, the client will be redirected accordingly.
 
 Whether those redirects will send a `301 Moved Permanently` or a `303 See Other` is controlled by the

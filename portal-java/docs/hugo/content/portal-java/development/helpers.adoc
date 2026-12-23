@@ -1,5 +1,6 @@
 ---
 title: Handlebars helpers
+description: "Built-in Handlebars helpers with examples and their parameters."
 ---
 
 :icons: font

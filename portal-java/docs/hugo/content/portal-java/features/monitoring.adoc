@@ -1,5 +1,6 @@
 ---
 title: Monitoring
+description: "Enable monitoring and use the monitoring endpoints."
 ---
 :icons: font
 :source-highlighter: prettify

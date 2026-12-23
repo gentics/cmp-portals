@@ -1,5 +1,6 @@
 ---
 title: Run the demo
+description: "Check out and start the portal demo with Docker Compose."
 ---
 
 :icons: font

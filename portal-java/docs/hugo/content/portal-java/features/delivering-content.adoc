@@ -1,5 +1,6 @@
 ---
 title: Delivering content
+description: "Load content, navigation and previews, and deliver multi-language and multichannel content."
 ---
 
 :icons: font

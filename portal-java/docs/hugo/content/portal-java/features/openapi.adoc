@@ -1,5 +1,6 @@
 ---
 title: OpenAPI
+description: "Provide an OpenAPI v3.0 specification for publicly available resources."
 ---
 
 :icons: font

@@ -1,5 +1,6 @@
 ---
 title: Authentication
+description: "Authentication and authorization with OpenID Connect via Keycloak."
 ---
 
 :icons: font
@@ -264,7 +265,7 @@ elements will not be visible (or more precisely only visible for the admin user)
 
 When authentication is active and an incoming request of an unauthenticated user is either
 
-* for a configured <<_authentication_handler, protected endpoint>>, or
+* for a configured <<_keycloak_authentication_handler, protected endpoint>>, or
 * for a page that is not available for the `anonymous` role
 
 the portal will fail the request with a _401 Unauthorized_ status and redirect

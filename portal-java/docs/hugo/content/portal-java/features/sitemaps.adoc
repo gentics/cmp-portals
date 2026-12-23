@@ -1,5 +1,6 @@
 ---
 title: Sitemaps
+description: "Dynamically generated sitemap.xml based on a GraphQL query."
 ---
 
 :icons: font

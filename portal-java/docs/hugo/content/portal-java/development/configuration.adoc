@@ -1,5 +1,6 @@
 ---
 title: Configuration
+description: "All configuration options of the portal in config/server.yml."
 ---
 
 :icons: font
@@ -73,9 +74,15 @@ include::content/portal-java/config/keycloak_options.adoc-include[]
 
 There are no mandatory fields, but endpoint definitions without any permissions, or an invalid
 path (e.g. an `*` that is not at the end of the path) will be ignored. See the detailed
-link:../features/authentication#_authentication_handler.html[authentication documentation] for examples.
+link:../features/authentication.html#_keycloak_authentication_handler[authentication documentation] for examples.
 
 include::content/portal-java/config/endpoint_options.adoc-include[]
+
+#### Login redirect
+
+See the link:../features/authentication.html#_login_redirect[authentication documentation] for a detailed description.
+
+include::content/portal-java/config/login_redirect_options.adoc-include[]
 
 #### Single sign out
 
@@ -115,6 +122,12 @@ All e-mail settings have usable default values.
 
 include::content/portal-java/config/mail_options.adoc-include[]
 ////
+
+### Forms
+
+All forms settings have usable default values.
+
+include::content/portal-java/config/forms_options.adoc-include[]
 
 ### Mesh
 
