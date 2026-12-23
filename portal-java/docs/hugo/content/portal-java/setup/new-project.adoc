@@ -11,7 +11,7 @@ This explains how to setup a basic project with the {{%GPJava%}} framework.
 
 == Maven setup
 
-A full link:../examples/new-project/pom.xml[example] for a `pom.xml` is at the end of this section.
+A full <<example-pom,example>> for a `pom.xml` is at the end of this section.
 
 === Repository and dependencies
 
@@ -40,6 +40,7 @@ dependency in the configuration of the `maven-compiler-plugin`.
 
 It is recommended to build the portal as a single `.jar` file using the `maven-shade-plugin`.
 
+[[example-pom]]
 .Example _pom.xml_
 [source,xml]
 ----
